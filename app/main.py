@@ -51,7 +51,8 @@ def require_ops(request: Request) -> str:
 @app.get("/health")
 def health(db=Depends(get_db)):
     db.execute(select(1))
-    return {"ok": True, "eval_hooks": settings.enable_eval_hooks, "llm": settings.llm_enabled}
+    return {"ok": True, "eval_hooks": settings.enable_eval_hooks, "llm": settings.llm_enabled,
+            "commit": os.environ.get("RENDER_GIT_COMMIT", "")[:7] or None}
 
 
 @app.get("/")
