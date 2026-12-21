@@ -327,6 +327,8 @@ def _dispatch(db, conv: Conversation, ship: Shipment, text: str) -> list[str]:
     if conv.stage == "confirm" and conv.pending:
         if p.affirm and new_info and _restates(p, conv.pending):
             new_info = False  # "yes, return it" / "Yes, I'll pay online" is a yes to the same action
+        if conv.pending.get("action") == "rto" and (p.not_ordered or p.dont_want) and _restates(p, conv.pending):
+            p.affirm, p.deny, new_info = True, False, False  # "no, nobody ordered it" insists on the return
         if p.affirm and not new_info:
             conv.stage = "writing"
             log_event(db, conv.tenant, conv.awb, conv.id, "customer", "confirmed", {"action": conv.pending["action"]})
@@ -625,12 +627,14 @@ def _in_quiet_hours(cfg: dict, now: datetime) -> bool:
     return (start <= m or m < end) if start > end else (start <= m < end)
 
 
-def run_reminders(db, now_utc: datetime | None = None) -> dict:
+def run_reminders(db, now_utc: datetime | None = None, only_conv: str | None = None) -> dict:
     """One reminder after REMINDER_AFTER_MIN of silence; hand to ops HANDOFF_AFTER_REMINDER_MIN later."""
     now_utc = now_utc or utcnow()
     out = {"reminded": 0, "handed_off": 0}
-    convs = db.execute(select(Conversation).where(Conversation.status == "active",
-                                                  Conversation.human_takeover.is_(False))).scalars().all()
+    q = select(Conversation).where(Conversation.status == "active", Conversation.human_takeover.is_(False))
+    if only_conv:
+        q = q.where(Conversation.id == only_conv)
+    convs = db.execute(q).scalars().all()
     for conv in convs:
         if conv.stage == "writing":
             continue

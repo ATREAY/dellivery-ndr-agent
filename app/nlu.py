@@ -135,6 +135,8 @@ BOT_Q = re.compile(r"\b(are you (a )?(bot|robot|ai|machine|human)|is this (a )?(
 
 NOT_ORDERED = re.compile(
     r"never ordered|not ordered|didn'?t order|did not order|haven'?t ordered|no order|wrong (order|parcel)|"
+    r"(?:nobody|no one|noone|none of us)\b[^.]{0,20}\border|(?:koi|kisi)\s*ne\s*(?:bhi\s*)?order\s*nahi|"
+    r"किसी ने (?:भी )?ऑर्डर नहीं|யாரும் ஆர்டர் பண்ணல|"
     r"not my (order|parcel|package)|(mera|meri) (parcel|order|package) nahi|kisi aur ka|someone else'?s|"
     r"order (hi )?nahi? kiya|order nahi kiya|maine order nahi|maine kuch order nahi|"
     r"ऑर्डर नहीं किया|ऑर्डर ही नहीं|आर्डर नहीं|ஆர்டர் செய்யவில்லை|ஆர்டர் பண்ணல|நான் ஆர்டர் செய்யவில்லை|"

@@ -126,7 +126,7 @@ def eval_advance(conv_id: str, body: Advance, db=Depends(get_db)):
     if not conv:
         raise HTTPException(404, "conversation not found")
     before = db.query(Message).filter(Message.conversation_id == conv_id).count()
-    agent.run_reminders(db, utcnow() + timedelta(minutes=body.minutes))
+    agent.run_reminders(db, utcnow() + timedelta(minutes=body.minutes), only_conv=conv_id)
     msgs = db.query(Message).filter(Message.conversation_id == conv_id).order_by(Message.id).all()[before:]
     db.refresh(conv)
     return {"status": conv.status, "outcome": conv.outcome, "messages": [{"text": m.text} for m in msgs]}

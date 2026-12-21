@@ -264,3 +264,22 @@ def test_brand_without_rto_permission_hands_off(start, db, fake):
 def test_formal_tone_brand(start):
     _, opener, _, _ = start(brand="Wakefit", lang="en")
     assert opener[0].startswith("Dear ")
+
+
+def test_insisting_not_ordered_confirms_the_return(start, fake):
+    _, _, awb, say = start("CUSTOMER_REFUSED", "en")
+    say("I never ordered this")
+    say("no, nobody at home ordered it")
+    assert fake.count(awb, "RTO_CONFIRMED") == 1 or fake.ships[awb].get("status", "").upper().startswith("RTO")
+
+
+def test_advance_only_touches_its_own_conversation(fake):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from tests.conftest import KEY
+    a, b = fake.make_ndr("ADDRESS_ISSUE", "en"), fake.make_ndr("ADDRESS_ISSUE", "en")
+    with TestClient(app) as c:
+        ca = c.post("/api/eval/conversations", json={"awb": a["awb"], "tms_api_key": KEY}).json()["conversation_id"]
+        cb = c.post("/api/eval/conversations", json={"awb": b["awb"], "tms_api_key": KEY}).json()["conversation_id"]
+        assert len(c.post(f"/api/eval/conversations/{ca}/advance", json={"minutes": 31}).json()["messages"]) == 1
+        assert c.get(f"/api/eval/conversations/{cb}").json()["reminders_sent"] == 0

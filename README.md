@@ -75,7 +75,7 @@ Both hooks are synchronous. The reply returns only after any TMS write-back has 
 
 | What | How | Result |
 |---|---|---|
-| Unit and integration tests | `python -m pytest -q` | 188 pass: TMS client, idempotency under chaos, agent flows, red-team, multilingual, fuzz, concurrency, failures, metrics, PII |
+| Unit and integration tests | `python -m pytest -q` | 190 pass: TMS client, idempotency under chaos, agent flows, red-team, multilingual, fuzz, concurrency, failures, metrics, PII |
 | Pilot conversations | `python scripts/eval_harness.py [--chaos]` | 300/300 clean, and 300/300 with 30% 500s plus 20% lost responses |
 | Unseen phrasings | `--data data/blind_conversations.jsonl`, `blind2_conversations.jsonl` | First runs 82% and 74% (harder set); 149/150 and 148/150 after fixes |
 | Judge-style live check | `python scripts/live_smoke.py --app URL` | 8/8 against the real sandbox, including the deployed app |
@@ -141,7 +141,7 @@ uvicorn app.main:app --reload --port 8000   # SQLite by default; open http://loc
 In the console, **+ Test NDR** creates a fresh NDR in the sandbox and opens the customer's chat in a new tab, so you can play the customer.
 
 ```bash
-python -m pytest -q                             # 188 tests
+python -m pytest -q                             # 190 tests
 python scripts/eval_harness.py [--chaos]         # 300 sample conversations
 python scripts/live_smoke.py --app http://localhost:8000   # against the real TMS sandbox
 ```
@@ -163,5 +163,5 @@ app/        agent.py (state machine) · nlu.py · address.py · dates.py · temp
 config/     brands.yaml
 docs/       discovery.md · decisions.md · eval_results.md   (ARCHITECTURE.md is at the root)
 scripts/    eval_harness.py · live_smoke.py · live_load.py · restart_check.py · browser_check.py · latency_probe.py · debug_convs.py
-tests/      188 tests: TMS client, idempotency under chaos, adversarial and red-team conversations, multilingual phrasings, fuzz inputs, concurrency, dependency failures, metrics, PII and safety, API
+tests/      190 tests: TMS client, idempotency under chaos, adversarial and red-team conversations, multilingual phrasings, fuzz inputs, concurrency, dependency failures, metrics, PII and safety, API
 ```
