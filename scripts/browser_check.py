@@ -24,8 +24,7 @@ with sync_playwright() as p:
     check("console redirects to login when signed out", "/login" in page.url, page.url)
     page.fill("#u", "ops"); page.fill("#p", "dellivery-demo"); page.press("#p", "Enter")
     page.wait_for_url(re.compile(r"/console"), timeout=30000)
-    page.wait_for_selector("#metrics", timeout=30000)
-    time.sleep(2)
+    page.wait_for_function("/\\d/.test(document.querySelector('#metrics').innerText)", timeout=60000)
     check("signed in; metrics panel shows numbers", bool(re.search(r"\d", page.inner_text("#metrics"))))
     page.screenshot(path=f"{SHOT}/1_console.png")
 
@@ -75,6 +74,7 @@ with sync_playwright() as p:
     check("XSS payload shown as text in the console, not executed",
           page.evaluate("window.__xss") is None and "<img" in det, det[:200])
     page.screenshot(path=f"{SHOT}/3_detail.png")
+    page.wait_for_load_state("networkidle"); time.sleep(5)  # let the click's own load finish (it scrolls to the newest message)
     page.evaluate("document.querySelector('#chatbox').scrollTop = 0; document.querySelector('#detail .tl').scrollTop = 40")
     pos = page.evaluate("[document.querySelector('#chatbox').scrollTop, document.querySelector('#detail .tl').scrollTop]")
     time.sleep(9)  # two auto-refresh cycles
