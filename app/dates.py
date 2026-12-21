@@ -38,12 +38,12 @@ DAY_WORDS: list[tuple[str, int]] = [
 ]
 
 WEEKDAYS: list[tuple[str, int]] = [
-    (r"\bmon(day)?\b|\bsomvar\b|सोमवार|திங்கள்", 0),
-    (r"\btue(s|sday)?\b|\bmangalvar\b|\bmangal\b|मंगलवार|செவ்வாய்", 1),
-    (r"\bwed(nesday)?\b|\bbudhvar\b|\bbudh\b|बुधवार|புதன்", 2),
-    (r"\bthu(rs|rsday)?\b|\bguruvar\b|\bbrihaspativar\b|गुरुवार|बृहस्पतिवार|வியாழன்", 3),
-    (r"\bfri(day)?\b|\bshukravar\b|शुक्रवार|வெள்ளி", 4),
-    (r"\bsat(urday)?\b|\bshanivar\b|शनिवार|சனி", 5),
+    (r"\bmon(day)?\b|\bsom[vw]aa?r\b|सोमवार|திங்கள்", 0),
+    (r"\btue(s|sday)?\b|\bmangal[vw]aa?r\b|\bmangal\b|मंगलवार|செவ்வாய்", 1),
+    (r"\bwed(nesday)?\b|\bbudh[vw]aa?r\b|\bbudh\b|बुधवार|புதன்", 2),
+    (r"\bthu(rs|rsday)?\b|\bguru[vw]aa?r\b|\bbrihaspati[vw]ar\b|गुरुवार|बृहस्पतिवार|வியாழன்", 3),
+    (r"\bfri(day)?\b|\bshukra[vw]aa?r\b|शुक्रवार|வெள்ளி", 4),
+    (r"\bsat(urday)?\b|\bshani[vw]aa?r\b|शनिवार|சனி", 5),
     (r"\bsun(day)?\b|\braviwar\b|\bravivar\b|\bitwar\b|रविवार|इतवार|ஞாயிறு", 6),
 ]
 
@@ -84,7 +84,8 @@ def parse_day(text: str, today: date) -> date | None:
         if d and d < today:
             d = _safe_date(today.year + 1, mon, day)
         return d
-    m = re.search(r"\b(\d{1,2})(st|nd|rd|th)\b", t)
+    m = re.search(r"\b(\d{1,2})(st|nd|rd|th)\b", t) or \
+        re.search(r"\b(\d{1,2})\s*(?:ஆம்\s*)?(tarikh|tareekh|tarik|तारीख|तारिख|தேதி)", t)
     if m:
         day = int(m.group(1))
         d = _safe_date(today.year, today.month, day)
@@ -96,15 +97,15 @@ def parse_day(text: str, today: date) -> date | None:
     if m:
         word = next(g for g in m.groups() if g)
         return today + timedelta(days=NUM_WORDS[word.lower()])
-    for pat, off in DAY_WORDS:
-        if re.search(pat, t):
-            return today + timedelta(days=off)
     for pat, wd in WEEKDAYS:
         if re.search(pat, t):
             ahead = (wd - today.weekday()) % 7
             if ahead == 0:
                 ahead = 7 if re.search(r"\bnext\b|\bagle\b|अगले|அடுத்த", t) else 0
             return today + timedelta(days=ahead)
+    for pat, off in DAY_WORDS:
+        if re.search(pat, t):
+            return today + timedelta(days=off)
     return None
 
 

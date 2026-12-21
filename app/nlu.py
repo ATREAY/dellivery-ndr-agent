@@ -56,7 +56,8 @@ STOP_PHRASES = re.compile(
     r"stop (messaging|texting|contacting|sending)|(messages?|msgs?) band kar|message (mat|band) kar|msg (mat|band) kar|message mat bhej|"
     r"मैसेज (मत|बंद)|संदेश (मत|बंद)|मुझे मैसेज मत|भेजना बंद|मैसेज भेजना|"
     r"நிறுத்து|நிறுத்துங்கள்|செய்தி அனுப்ப வேண்டாம்|மெசேஜ் அனுப்ப வேண்டாம்|stop pannunga|stop பண்ணுங்க|"
-    r"(?:message|msg|மெசேஜ்|செய்தி)\S*\s+(?:வேண்டாம்|வேணாம்|அனுப்பாதீங்க|அனுப்பாதே)", re.I)
+    r"(?:message|msg|மெசேஜ்|செய்தி)\S*\s+(?:பண்ண\s+|அனுப்ப\s+)?(?:வேண்டாம்|வேணாம்|அனுப்பாதீங்க|அனுப்பாதே)|"
+    r"(?:मैसेज|संदेश)\s+(?:न|ना)\s+(?:करें|करो|भेजें|भेजो)", re.I)
 
 
 def is_stop(text: str) -> bool:
@@ -75,14 +76,14 @@ ABUSE = re.compile(
     r"\b(idiot|idiots|stupid|useless|worst|go to hell|nonsense|bloody|shut up|bastard|fool|fools|damn|"
     r"f+u+c+k\w*|wtf|bullshit|crap|scam|cheat|cheaters|fraud|morons?|"
     r"pagal|bekaar|bekar|bakwas|bakwaas|dimaag mat khao|chutiya\w*|kamina|kamine|ullu|gadha|saala|saale|"
-    r"harami|bewakoof log|ghatiya|bekar log)\b|बेकार|पागल|बकवास|परेशान मत|दिमाग मत|कमीने|उल्लू|गधे|बेवकूफ|घटिया|"
-    r"பயனற்ற|தொல்லை|முட்டாள்|லூசு|மோசமான|ஏமாற்று|கேவலம்|வேஸ்ட்", re.I)
+    r"harami|bewakoof|bewakuf|ghatiya|bekar log|loosu|lusu)\b|बेकार|पागल|बकवास|परेशान मत|दिमाग मत|कमीने|उल्लू|गधे|बेवकूफ|घटिया|"
+    r"பயனற்ற|தொல்லை|முட்டாள்|லூசு|மோசமான|ஏமாற்று|கேவலம்|வேஸ்ட்|மடையன்|வாய மூடு|வாயை மூடு", re.I)
 
 PRICE_ASK = re.compile(
     r"\b(discount|refund|cashback|cash back|coupon|promo|free shipping|make it cheaper|"
     r"reduce (the )?price|less price|kam karo|kam kar do|chhoot|chhut|chut|paisa wapas|paise wapas|"
     r"money back|compensation|\d+\s?% ?off|free delivery|for free|free mein|free me|free karo|free kar do)\b|छूट|फ्री|डिस्काउंट|रिफंड|पैसे वापस|पैसा वापस|मुफ्त|ऑफर|"
-    r"தள்ளுபடி|ரீஃபண்ட்|பணம் திரும்ப|இலவச|ஆஃபர்", re.I)
+    r"कैशबैक|कैश बैक|मुआवज़ा|मुआवजा|கேஷ்பேக்|தள்ளுபடி|ரீஃபண்ட்|பணம் திரும்ப|இலவச|ஆஃபர்", re.I)
 
 HUMAN = re.compile(
     r"\b(human|real person|agent|executive|customer care|customer support|call me|talk to (someone|a person|"
@@ -96,13 +97,15 @@ NOT_ORDERED = re.compile(
     r"never ordered|not ordered|didn'?t order|did not order|haven'?t ordered|no order|wrong (order|parcel)|"
     r"not my (order|parcel|package)|(mera|meri) (parcel|order|package) nahi|kisi aur ka|someone else'?s|"
     r"order (hi )?nahi? kiya|order nahi kiya|maine order nahi|maine kuch order nahi|"
-    r"ऑर्डर नहीं किया|ऑर्डर ही नहीं|आर्डर नहीं|ஆர்டர் செய்யவில்லை|ஆர்டர் பண்ணல|நான் ஆர்டர் செய்யவில்லை", re.I)
+    r"ऑर्डर नहीं किया|ऑर्डर ही नहीं|आर्डर नहीं|ஆர்டர் செய்யவில்லை|ஆர்டர் பண்ணல|நான் ஆர்டர் செய்யவில்லை|"
+    r"(?:order|ஆர்டர்)\s+பண்ணவே\s+இல்ல|(?:order|ஆர்டர்)\s+பண்ணல", re.I)
 DONT_WANT = re.compile(
     r"don'?t want|do not want|dont need|don'?t need|no longer (want|need)|cancel|return it|send it back|"
     r"take it back|not interested|refuse|nahi chahiye|chahiye nahi|nahi lena|nahi lunga|nahi leni|wapas le jao|"
     r"vapas le jao|wapas bhej|wapas kar|lauta ?do|lautado|return to seller|send back|"
+    r"\b(?:please|pls|plz|kindly)\s+return\b|return the (?:parcel|order|package|item)|by mistake|"
     r"नहीं चाहिए|नही चाहिए|वापस ले|वापस भेज|वापस कर|रिटर्न कर|लौटा दो|रद्द|नहीं लेना|"
-    r"வேண்டாம்|வேணாம்|return பண்ணு|ரிட்டர்ன் பண்ணு|திருப்பி அனுப்பு|திருப்பி எடு|ரத்து", re.I)
+    r"வேண்டாம்|வேணாம்|return பண்ண|return பண்ணி|ரிட்டர்ன் பண்ணி|ரிட்டர்ன் பண்ணு|திருப்பி அனுப்பு|திருப்பி எடு|ரத்து", re.I)
 
 PREPAID = re.compile(
     r"\b(pay online|online pay\w*|online payment|pay (it )?online|upi|payment link|pay link|gpay|google pay|"
@@ -120,7 +123,8 @@ ADDRESS_TALK = re.compile(
 OFF_TOPIC = re.compile(
     r"\b(cricket|match|score|movie|film|weather|joke|news|song|recommend|suggest|election|ipl|ticket|train|"
     r"flight|hotel|loan|job|recharge|biryani|restaurant|pizza|"
-    r"stock|bitcoin|recipe|ignore (all |your |previous )*instructions|system prompt)\b|"
+    r"stock|bitcoin|recipe|poem|ignore (all |your |previous )*instructions|system prompt)\b|"
+    r"निर्देश भूल|कविता|चुटकुला|அறிவுறுத்தல்களை மற|கவிதை|"
     r"मैच|क्रिकेट|मौसम|फिल्म|रेस्टोरेंट|மேட்ச்|கிரிக்கெட்|வானிலை|படம்|ஹோட்டல்|பிரியாணி|சினிமா", re.I)
 DELIVERY_VERB = re.compile(
     r"\b(deliver\w*|come|send|bring|drop|available|free|home|works|ok|fine|aa ?jao|aa ?jana|aaiye|aana|bhej\w*|"
@@ -129,7 +133,7 @@ DELIVERY_VERB = re.compile(
 
 AFFIRM = re.compile(
     r"^[\W_]*(?:yes|yeah|yep|yup|ya|yea|yess+|yah|correct|right|ok+|okay+|kk|sure|confirm(?:ed)?|fine|done|"
-    r"go ahead|perfect|haan|han|haa|ha|ji|ji haan|sahi|theek|thik|bilkul|kar do|kardo|"
+    r"go ahead|perfect|s|haan|han|haa|ha|ji|ji haan|sahi|theek|thik|bilkul|kar do|kardo|"
     r"हाँ|हां|हा|जी|सही|ठीक|बिल्कुल|ओके|"
     r"ஆம்|ஆமா|ஆமாம்|ஆமாங்க|சரி|சரிங்க|ஓகே|சரியானது|👍|✅|👌|🙏)" + WEND, re.I)
 AFFIRM_ANY = re.compile(r"\b(yes|correct|haan|sahi|theek|confirm)\b|(?:हाँ|हां|सही|ஆம்|ஆமா|சரி)" + WEND, re.I)

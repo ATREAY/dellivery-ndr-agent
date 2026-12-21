@@ -12,12 +12,13 @@ PIN_RE = re.compile(rf"(?:{PIN_LABEL}\s*(?:is|hai|है|:|-)?\s*)?(?<!\d)(\d{{5
 
 LANDMARK_PREFIX = re.compile(
     r"^(?:landmark(?:\s+is)?\s*[:\-]?\s*)?(?:(near(?:by)?|nr\.?|close to|next to|beside|behind|opp\.?|opposite|"
-    r"in front of|नज़दीक|नजदीक|पास)\s+)?(.+)$", re.I)
+    r"in front of|नज़दीक|नजदीक|पास में|पास)\s+)?(.+)$", re.I)
 LANDMARK_START = re.compile(r"^(?:(?:landmark|near(?:by)?|nr\.?|close to|next to|beside|behind|opp\.?|opposite|in front of)\b|"
                             r"(?:नज़दीक|नजदीक|लैंडमार्क)\s)", re.I)
 LANDMARK_ANYWHERE = re.compile(
     r"\b(?:ke\s+(?:paas|pass|pas|saamne|samne|peeche|piche|bagal)|near|opposite|behind|next to)\b|"
     r"के\s+(?:पास|सामने|पीछे|बगल)|पास में|அருகில்|அருகே|பக்கத்தில்|பக்கத்துல|கிட்ட|எதிரில்|எதிர்ல|பின்னால்|பின்னாடி", re.I)
+LANDMARK_TAIL = re.compile(r"\s+(?:hai|he|h|है|இருக்கு|உள்ளது)\.?$", re.I)
 LANDMARK_LABEL = re.compile(r"^(?:landmark|लैंडमार्क|லேண்ட்மார்க்)(?:\s+is|\s+hai|\s+है)?\s*[:\-–]?\s*", re.I)
 LANDMARK_SUFFIX = re.compile(
     r"^(.+?)\s+(?:ke\s+paas|ke\s+pass|ke\s+pas|ke\s+saamne|ke\s+samne|ke\s+peeche|ke\s+bagal\s+mein|"
@@ -28,7 +29,12 @@ KEEP_DIRECTION = re.compile(r"^(opp\.?|opposite|behind|in front of|next to|besid
 HOUSE_START = re.compile(r"\b(?:flat|house|h\.?\s?no|plot|room|door|shop|block|bldg|building|makan|ghar)\b|हाउस|"
                          r"\bno\.?\s*\d|\b[A-Z]{1,2}-\d|\b\d|मकान|फ्लैट|फ़्लैट|प्लॉट|घर|வீடு|பிளாட்", re.I)
 TIME_EXPR = re.compile(r"\b\d{1,2}(?::\d{2})?\s*(?:am|pm|baje|bje)\b|\b\d{1,2}\s*(?:-|–|to)\s*\d{1,2}\b|"
-                       r"\b\d\s*(?:days?|din)\b|\b(?:after|before|b4|till)\s+\d{1,2}\b|\d+\s*%|\d{1,2}\s*(?:बजे|மணி)", re.I)
+                       r"\b\d\s*(?:days?|din)\b|\b(?:after|before|b4|till)\s+\d{1,2}\b|\d+\s*%|\d{1,2}\s*(?:बजे|மணி)|"
+                       r"\b\d{1,2}(?:st|nd|rd|th)\b|\d{1,2}\s*(?:tarikh|tareekh|तारीख|தேதி)|\d{1,2}\s*(?:से|முதல்)\s*\d{1,2}|"
+                       r"(?:₹|rs\.?|inr)\s*\d+|\b\d{2,5}\s*(?:rs|rupees|rupaye|रुपये|ரூபாய்)\b|\b\d{3,5}\s+(?:ready|cash)\b", re.I)
+# a number alone is not an address: it needs a pincode, an address word or a house word
+HOUSE_WORD = re.compile(r"\b(?:flat|house|h\.?\s?no|plot|room|door|shop|block|bldg|building|makan|no\.?\s*\d)|"
+                        r"\b[A-Z]{1,2}-?\d|\b\d+\s*/\s*\d+|\b\d+-?[A-Za-z]\b|मकान|फ्लैट|प्लॉट|हाउस|வீடு|பிளாட்|-बी\b", re.I)
 
 ADDRESS_WORDS = re.compile(
     r"\b(flat|house|h\.?\s?no|plot|door|floor|block|sector|road|rd|street|st|lane|gali|nagar|colony|"
@@ -80,6 +86,7 @@ CITIES = {"mumbai", "delhi", "new delhi", "bengaluru", "bangalore", "chennai", "
 
 def _landmark_from(seg: str) -> str | None:
     """'landmark: near X' -> 'X'; 'behind X' -> 'behind X'; 'X ke paas' -> 'X'; 'X ke peeche wali gali' -> whole."""
+    seg = LANDMARK_TAIL.sub("", seg)
     labelled = bool(LANDMARK_LABEL.match(seg))
     if labelled:
         seg = LANDMARK_LABEL.sub("", seg).strip()
@@ -107,6 +114,8 @@ def parse_address(text: str, city: str | None = None, strict: bool = True) -> di
     pincode = pins[0] if pins else None
 
     text = re.sub(r"(?<=[\w\d])\s+(landmark|लैंडमार्क|லேண்ட்மார்க்)\b", r", \1", text, flags=re.I)
+    # "Bhopal 462016 near Bittan Market": what follows the pincode is a landmark, not the city
+    text = re.sub(r"(?<=\d{6})\s+(near|nr\.?|opp\.?|opposite|behind|next to|beside|landmark)\b", r", \1", text, flags=re.I)
     parts = [p.strip() for p in SPLIT_RE.split(text.strip()) if p.strip()]
     landmark = None
     found_city = None
@@ -137,6 +146,9 @@ def parse_address(text: str, city: str | None = None, strict: bool = True) -> di
             continue
         # drop a trailing city name: "Kurla west mumbai" -> "Kurla west"
         low = seg.lower()
+        if low in cities:  # "New Delhi" on its own: don't let "delhi" strip leave "New"
+            found_city = seg
+            continue
         for c in sorted(cities, key=len, reverse=True):
             if low.endswith(" " + c) and len(low) > len(c) + 1:
                 found_city = seg[len(seg) - len(c):]
@@ -159,7 +171,7 @@ def parse_address(text: str, city: str | None = None, strict: bool = True) -> di
 
     # A usable address needs a house/flat/plot number (not a time like "5pm"): the desk's #1 complaint.
     has_address = any(re.search(r"\d", TIME_EXPR.sub("", s)) for s in line_segs) and \
-        bool(pincode or any(ADDRESS_WORDS.search(s) or HOUSE_START.match(s) for s in line_segs))
+        bool(pincode or any(ADDRESS_WORDS.search(s) or HOUSE_WORD.search(s) for s in line_segs))
     line1 = ", ".join(line_segs) if has_address else None
     return {"line1": line1, "landmark": landmark, "pincode": pincode, "has_address": has_address,
             "city": found_city.strip().title() if found_city and found_city.isascii() else found_city}

@@ -83,3 +83,29 @@ def test_english_yes_keeps_tamil_conversation_in_tamil(start, fake):
     r = say("yes correct")
     assert re.search(r"[\u0B80-\u0BFF]", r[0])
     assert fake.ships[awb]["address"]["city"] == "Vellore"
+
+
+@pytest.mark.parametrize("text,offset,slot", [
+    ("pls deliver on 24th dec, any time after 5", 3, "evening"),
+    ("I'm travelling till tomorrow, back on the 23rd. Deliver that day around 11 am", 2, "morning"),
+    ("mujhe 23 tarikh ko chahiye, subah 9-12 wala slot", 2, "morning"),
+    ("आज शाम 6 से 7 बजे के बीच आ जाइए", 0, "evening"),
+    ("24 तारीख को सुबह 11 बजे भेजिए", 3, "morning"),
+    ("tmrw morning, I'll keep 1499 ready", 1, "morning"),
+    ("sorry phone switch off tha. budhwar ko evening me bhejna", 2, "evening"),
+    ("paise abhi ready nahi hai, salary kal aayegi. thursday ko 11 baje bhej dena", 3, "morning"),
+])
+def test_dates_times_and_amounts_are_not_addresses(text, offset, slot):
+    p = parse(text, MON, "Mumbai")
+    assert not p.has_address_info
+    assert (p.day - MON).days == offset and p.slot == slot
+
+
+@pytest.mark.parametrize("text,line1,landmark", [
+    ("B-27 Lajpat Nagar 2, New Delhi 110024, near Central Market", "B-27 Lajpat Nagar 2", "Central Market"),
+    ("H.No 7, MIG Colony, Arera Colony, Bhopal 462016 near Bittan Market", "H.No 7, MIG Colony, Arera Colony", "Bittan Market"),
+    ("मकान 12, गली 4, करोल बाग, नई दिल्ली 110005, अजमल खान पार्क के पास", "मकान 12, गली 4, करोल बाग", "अजमल खान पार्क"),
+])
+def test_multiword_city_and_landmark_after_pincode(text, line1, landmark):
+    a = parse_address(text, "Mumbai")
+    assert a["line1"] == line1 and a["landmark"] == landmark

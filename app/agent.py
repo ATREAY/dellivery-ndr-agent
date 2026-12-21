@@ -273,7 +273,7 @@ def _dispatch(db, conv: Conversation, ship: Shipment, text: str) -> list[str]:
     if conv.human_takeover:
         conv.needs_attention = True
         return []
-    if p.lang and not (conv.language in ("hi", "ta") and p.lang in ("en", "hinglish") and _is_short_reply(text, p)):
+    if p.lang and not (conv.language in ("hi", "ta") and p.lang in ("en", "hinglish") and _keeps_language(text, p, conv)):
         conv.language = _lang_for(p.lang, cfg)
     lang = conv.language or "en"
     if p.stop:
@@ -527,9 +527,11 @@ def _address_flow(db, conv, ship, lang, cfg, p: nlu.Parsed, d: dict) -> list[str
     return _set_pending(db, conv, ship, lang, cfg, "address", payload)
 
 
-def _is_short_reply(text: str, p) -> bool:
-    """A Tamil or Hindi customer typing 'yes correct' or 'ok' is still a Tamil or Hindi customer."""
-    return (p.affirm or p.deny) and len(text.split()) <= 3
+def _keeps_language(text: str, p, conv) -> bool:
+    """A Tamil or Hindi customer typing 'yes correct', or an address in English letters
+    (addresses are usually written that way), is still a Tamil or Hindi customer."""
+    short_reply = (p.affirm or p.deny) and len(text.split()) <= 3
+    return short_reply or p.has_address_info or (conv.draft or {}).get("flow") == "address"
 
 
 def _check_pin(db, conv: Conversation, pin: str) -> tuple[bool, str | None]:

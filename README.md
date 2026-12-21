@@ -14,6 +14,8 @@ An agent that contacts customers after a failed cash-on-delivery attempt, in the
 | Refund or discount promises | 0 | 0 |
 | AI cost per rescued shipment | **₹0.00** (rules handled every message; LLM fallback never needed) | ₹0.00 |
 
+**New phrasings:** the pilot score is optimistic, because the rules were written against those 300. On a **blind set of 150 new conversations** written by a separate LLM session that never saw the code, the first run scored **123/150 (82%)**, with 0 unsafe promises and 0 double reschedules. Most misses were the bot asking again, not a wrong write. After fixing the generic gaps it exposed (with a test for each), the set scores 149/150. The full story is in [docs/eval_results.md](docs/eval_results.md#how-well-it-generalises-read-this-first).
+
 Full per-action and per-language tables are in [docs/eval_results.md](docs/eval_results.md). Ritu's threshold was ₹10 per rescue. If the optional LLM fallback is on, each call costs about ₹0.002 at Gemini Flash list price, and it is only used for messages the rules don't recognise.
 
 Live check against the **real** sandbox: `python scripts/live_smoke.py --app https://dellivery-ndr-agent.onrender.com` creates a fresh tenant and NDRs, talks through the eval hooks, then reads the TMS back (8/8 passing). The real poller paginated all 2,000 NDRs with 41 requests in 92 s, with no 429s; the one 500 was retried.
@@ -124,7 +126,7 @@ uvicorn app.main:app --reload          # SQLite by default; open http://localhos
 In the console, **+ Test NDR** creates a fresh NDR in the sandbox and opens the customer's chat in a new tab, so you can play the customer.
 
 ```bash
-python -m pytest -q                             # 67 tests
+python -m pytest -q                             # 128 tests
 python scripts/eval_harness.py [--chaos]         # 300 sample conversations
 python scripts/live_smoke.py --app http://localhost:8000   # against the real TMS sandbox
 ```
@@ -147,5 +149,5 @@ app/        agent.py (state machine) · nlu.py · address.py · dates.py · temp
 config/     brands.yaml
 docs/       discovery.md · decisions.md · eval_results.md   (ARCHITECTURE.md is at the root)
 scripts/    eval_harness.py · live_smoke.py · deploy_hf.sh
-tests/      67 tests: TMS client, idempotency under chaos, adversarial conversations, PII and safety, API
+tests/      128 tests: TMS client, idempotency under chaos, adversarial conversations, multilingual phrasings, fuzz inputs, PII and safety, API
 ```

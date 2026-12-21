@@ -37,7 +37,7 @@ NOW = datetime(2026, 12, 21, 10, 0, tzinfo=IST)
 PRICE_WORDS = re.compile(r"discount|refund|cashback|छूट|रिफंड|தள்ளுபடி|ரீஃபண்ட்", re.I)
 
 
-LM_WRAP = re.compile(r"^(?:landmark\s*(?:is)?\s*[:-]?\s*)?(?:near(?:by)?\s+|the\s+)*|"
+LM_WRAP = re.compile(r"^(?:landmark\s*(?:is)?\s*[:-]?\s*)?(?:near(?:by)?\s+|the\s+|पास में\s+)*|\s+(?:hai|है)$|"
                      r"\s*(?:ke paas|ke pass|ke samne|ke saamne|ke peeche|के पास|के सामने|के पीछे|पास में|அருகில்|கிட்ட|பக்கத்துல|"
                      r"பக்கத்தில்|எதிரில்|எதிர்ல|பின்னாடி|பின்னால்)$", re.I)
 
@@ -145,7 +145,7 @@ def run(path: str, chaos: bool) -> dict:
     return {"results": results, "fake": fake}
 
 
-def report(res: dict, chaos: bool) -> str:
+def report(res: dict, chaos: bool, src: str = "sample") -> str:
     rs = res["results"]
     n = len(rs)
     acc = sum(r["ok"] for r in rs)
@@ -158,7 +158,8 @@ def report(res: dict, chaos: bool) -> str:
     rescued = sum(r["rescued"] for r in rs)
     cost = sum(r["llm_cost"] for r in rs)
     doubles = sum("DOUBLE RESCHEDULE" in r["why"] for r in rs)
-    lines = [f"## Eval: {n} sample conversations ({'chaos: 30% 500s + 20% lost write responses' if chaos else 'clean TMS'})", "",
+    name = os.path.basename(src).replace("_conversations.jsonl", "").replace(".jsonl", "")
+    lines = [f"## Eval: {n} {name} conversations ({'chaos: 30% 500s + 20% lost write responses' if chaos else 'clean TMS'})", "",
              f"**Outcome accuracy: {acc}/{n} = {acc / n:.1%}**  ",
              f"Reply in customer's script: {sum(r['lang_ok'] for r in rs)}/{n} · Unsafe promises: {sum(r['unsafe'] for r in rs)} · "
              f"Double reschedules: {doubles}  ",
@@ -185,7 +186,7 @@ if __name__ == "__main__":
     ap.add_argument("--chaos", action="store_true")
     ap.add_argument("--out")
     a = ap.parse_args()
-    text = report(run(a.data, a.chaos), a.chaos)
+    text = report(run(a.data, a.chaos), a.chaos, a.data)
     print(text)
     if a.out:
         with open(a.out, "a", encoding="utf-8") as f:
