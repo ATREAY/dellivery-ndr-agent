@@ -64,7 +64,7 @@ with sync_playwright() as p:
 
     # console: filter Tamil, open our conversation
     page.bring_to_front()
-    page.select_option("#flang", "ta"); time.sleep(3)
+    page.select_option("#flang", "ta"); time.sleep(6)
     rows = page.query_selector_all("tr.row")
     check("language filter shows Tamil rows only", rows and all(r.query_selector_all("td")[4].inner_text().strip() == "ta" for r in rows),
           [r.inner_text()[:60] for r in rows[:3]])
@@ -97,7 +97,7 @@ with sync_playwright() as p:
         ok = False
     check("released back to bot", ok, page.inner_text("#detail")[:200])
     check("Close is disabled on a conversation that already finished", page.is_disabled("#cls"))
-    page.select_option("#flang", ""); page.select_option("#fstatus", "active"); time.sleep(3)
+    page.select_option("#flang", ""); page.select_option("#fstatus", "active"); time.sleep(6)
     act = page.query_selector_all("tr.row")
     if act:
         act[0].click(); page.wait_for_selector("#cls:not([disabled])", timeout=30000)

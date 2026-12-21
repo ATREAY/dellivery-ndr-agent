@@ -140,10 +140,13 @@ async function loadMetrics(){
     &nbsp;|&nbsp; NDRs ingested <b>${m.ndrs_ingested}</b> · backlog not contacted <b>${m.backlog_not_contacted}</b> · est. RTO cost avoided <b>₹${m.est_rto_cost_avoided_inr.toLocaleString('en-IN')}</b>
     ${poll ? ` · last poll ${ago(poll.last_run)} ago` : ''}`;
 }
+let listSeq = 0;
 async function loadList(){
+  const seq = ++listSeq;  // a slow older refresh must not overwrite a newer filtered list
   const p = new URLSearchParams({q:$('fq').value, status:$('fstatus').value, reason:$('freason').value, language:$('flang').value, outcome:$('foutcome').value});
   if ($('fatt').checked) p.set('attention','true');
   const j = await api('/api/ops/conversations?'+p);
+  if (seq !== listSeq) return;
   $('rows').innerHTML = j.items.map(c => `<tr class="row ${c.id===selected?'sel':''}" data-id="${c.id}">
     <td>${c.needs_attention?'<span class="dot" title="Needs attention"></span>':''}</td>
     <td>${esc(c.awb)}</td><td>${esc(c.brand)}</td><td title="${esc(c.reason)}">${esc((c.reason||'').replace(/_/g,' ').toLowerCase())}</td>
@@ -155,7 +158,9 @@ const GOOD = /confirmed|verified|scheduled|opted_out|resolved/; const BAD = /rej
 let lastDetail = '';
 async function loadDetail(keepInput){
   if (!selected) return;
-  const d = await api('/api/ops/conversations/'+selected);
+  const want = selected;
+  const d = await api('/api/ops/conversations/'+want);
+  if (want !== selected) return;
   // auto-refresh: redraw only if something changed, so ops don't lose their place while reading
   const sig = selected + JSON.stringify(d);
   if (keepInput && sig === lastDetail) return;
