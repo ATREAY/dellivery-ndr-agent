@@ -52,3 +52,9 @@ def test_ops_takeover_and_send(fake):
         assert "XXXXXX" in d["shipment"]["phone"]
         r = c.post(f"/api/eval/conversations/{cid}/messages", json={"text": "tomorrow morning"})
         assert r.json()["messages"] == []  # bot stays silent during takeover
+
+
+def test_head_requests_for_uptime_monitors():
+    with TestClient(app) as c:
+        assert c.head("/health").status_code == 200
+        assert c.head("/", follow_redirects=False).status_code in (200, 307)
