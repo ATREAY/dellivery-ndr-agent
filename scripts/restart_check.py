@@ -1,5 +1,5 @@
 """Kill the app mid-conversation and during a TMS outage, restart it, and check nothing is lost.
-Runs a local server on a file database against the real sandbox:  python scripts/restart_test.py
+Runs a local server on a file database against the real sandbox:  python scripts/restart_check.py
 
 1. Customer proposes a slot -> server killed (SIGKILL) -> restarted -> customer says yes -> booked once.
 2. TMS unreachable while the customer says yes -> customer told it's in progress, write stays in the outbox

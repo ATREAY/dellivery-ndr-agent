@@ -71,6 +71,21 @@ Both hooks are synchronous. The reply returns only after any TMS write-back has 
 - `GET /api/eval/conversations/{id}` shows the conversation state.
 - `POST /api/eval/conversations/{id}/advance {"minutes": 31}` simulates 31 min of silence and sends the one reminder. Calling it again with `{"minutes": 95}` (measured from now, so past the reminder plus 60 min) hands the conversation to ops.
 
+## Testing
+
+| What | How | Result |
+|---|---|---|
+| Unit and integration tests | `python -m pytest -q` | 169 pass: TMS client, idempotency under chaos, agent flows, red-team, multilingual, fuzz, concurrency, failures, metrics, PII |
+| Pilot conversations | `python scripts/eval_harness.py [--chaos]` | 300/300 clean, and 300/300 with 30% 500s plus 20% lost responses |
+| Unseen phrasings | `--data data/blind_conversations.jsonl` | 123/150 (82%) on first run; 149/150 after fixes |
+| Judge-style live check | `python scripts/live_smoke.py --app URL` | 8/8 against the real sandbox, including the deployed app |
+| Parallel load on the live app | `python scripts/live_load.py --app URL` | 28 parallel conversations (20 keys plus 8 on one key): all written exactly once. Reply p50 6.6 s, p95 11.6 s, max 19.8 s |
+| Kill and restart, TMS outage | `python scripts/restart_check.py` | 7/7: resumes mid-chat; during the outage the customer gets a holding reply under 20 s and the write finishes once after restart; reminder still sent once |
+| Browser click-through | `python scripts/browser_check.py URL` (needs `playwright`) | 17/17 in headless Chrome: login, filters, Tamil chat, takeover, release, close, XSS payload shown as text, no duplicate bubbles, scroll kept on refresh, no JS errors |
+| PII in logs | canary phone, email, name and key sent through a real server | 0 occurrences in server logs; phone shown as `XXXXXX1234` in the console |
+| Fresh clone | clone, `pip install -r requirements-dev.txt`, run the steps above | Works on Python 3.12 and 3.13 |
+| Time zones | server in UTC, rules in IST | Sunday and +3-day rules checked at 23:50, 00:10 and 05:00 IST |
+
 ## Feature status
 
 | Feature | Status | Notes |
@@ -120,7 +135,7 @@ The product itself uses no paid AI: replies come from templates, and the optiona
 python -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
 export TMS_API_KEY=$(curl -s -X POST https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants \
         -H 'content-type: application/json' -d '{"name":"me"}' | python -c 'import sys,json;print(json.load(sys.stdin)["api_key"])')
-uvicorn app.main:app --reload          # SQLite by default; open http://localhost:8000/console
+uvicorn app.main:app --reload --port 8000   # SQLite by default; open http://localhost:8000/console (pick another port if 8000 is busy)
 ```
 
 In the console, **+ Test NDR** creates a fresh NDR in the sandbox and opens the customer's chat in a new tab, so you can play the customer.
@@ -148,6 +163,6 @@ app/        agent.py (state machine) · nlu.py · address.py · dates.py · temp
             tms.py (client) · writeback.py (outbox) · ingest.py (poller/webhook/jobs) · main.py (API) · static/ (UI)
 config/     brands.yaml
 docs/       discovery.md · decisions.md · eval_results.md   (ARCHITECTURE.md is at the root)
-scripts/    eval_harness.py · live_smoke.py · latency_probe.py · debug_convs.py · deploy_hf.sh
+scripts/    eval_harness.py · live_smoke.py · live_load.py · restart_check.py · browser_check.py · latency_probe.py · debug_convs.py · deploy_hf.sh
 tests/      169 tests: TMS client, idempotency under chaos, adversarial and red-team conversations, multilingual phrasings, fuzz inputs, concurrency, dependency failures, metrics, PII and safety, API
 ```

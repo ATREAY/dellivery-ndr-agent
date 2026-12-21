@@ -45,13 +45,23 @@ function add(m){
   t.textContent = new Date(m.at).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
   d.appendChild(t); log.appendChild(d); log.scrollTop = log.scrollHeight;
 }
-async function poll(){
+const seen = new Set();
+let polling = null;
+function poll(){
+  // one refresh at a time: the timer and the post-send refresh must not both append the same messages
+  if (!polling) polling = refresh().finally(() => { polling = null; });
+  return polling;
+}
+async function refresh(){
   const r = await fetch(`/api/chat/${token}?after=${last}`);
   if (!r.ok) { document.getElementById('sub').textContent = 'Chat not found'; return; }
   const j = await r.json();
   document.getElementById('title').textContent = (j.brand || 'Dellivery') + ' · via Dellivery';
   document.getElementById('sub').textContent = 'Shipment ' + j.awb;
-  for (const m of j.messages) { add(m); last = Math.max(last, m.id); }
+  for (const m of j.messages) {
+    if (seen.has(m.id)) continue;
+    seen.add(m.id); add(m); last = Math.max(last, m.id);
+  }
 }
 document.getElementById('f').onsubmit = async (e) => {
   e.preventDefault();
@@ -59,7 +69,7 @@ document.getElementById('f').onsubmit = async (e) => {
   busy = true; send.disabled = true; m.value = '';
   const ty = document.createElement('div'); ty.className='typing'; ty.textContent='typing…'; log.appendChild(ty);
   try { await fetch(`/api/chat/${token}`, {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({text})}); }
-  finally { ty.remove(); busy = false; send.disabled = false; await poll(); m.focus(); }
+  finally { ty.remove(); busy = false; send.disabled = false; await poll(); await poll(); m.focus(); }
 };
 poll(); setInterval(() => { if (!busy) poll(); }, 2500);
 </script>

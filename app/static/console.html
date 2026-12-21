@@ -152,11 +152,19 @@ async function loadList(){
   document.querySelectorAll('tr.row').forEach(tr => tr.onclick = () => { selected = tr.dataset.id; loadList(); loadDetail(); });
 }
 const GOOD = /confirmed|verified|scheduled|opted_out|resolved/; const BAD = /rejected|failed|conflict|no_response|blocked|safety/;
+let lastDetail = '';
 async function loadDetail(keepInput){
   if (!selected) return;
   const d = await api('/api/ops/conversations/'+selected);
+  // auto-refresh: redraw only if something changed, so ops don't lose their place while reading
+  const sig = selected + JSON.stringify(d);
+  if (keepInput && sig === lastDetail) return;
+  lastDetail = sig;
   const c = d.conversation, s = d.shipment;
   const typed = keepInput && $('opsText') ? $('opsText').value : '';
+  const oldCb = $('chatbox'), oldTl = document.querySelector('#detail .tl');
+  const cbAtBottom = !oldCb || oldCb.scrollTop + oldCb.clientHeight >= oldCb.scrollHeight - 30;
+  const cbTop = oldCb ? oldCb.scrollTop : 0, tlTop = oldTl ? oldTl.scrollTop : 0;
   const addr = s.address || {};
   $('detail').innerHTML = `
    <div class="dh"><div><h2>${esc(s.awb)} · ${esc(s.brand)}</h2>
@@ -186,7 +194,9 @@ async function loadDetail(keepInput){
        <div class="tl">${d.timeline.map(e => `<div class="e ${esc(e.actor)} ${GOOD.test(e.type)?'good':''} ${BAD.test(e.type)?'badev':''}"><span class="t">${new Date(e.at).toLocaleString()}</span> · <b>${esc(e.type)}</b> <span class="sub">(${esc(e.actor)})</span><br><code>${esc(JSON.stringify(e.detail||{}))}</code></div>`).join('')}</div>
      </div>
    </div>`;
-  const cb = $('chatbox'); cb.scrollTop = cb.scrollHeight;
+  const cb = $('chatbox');
+  cb.scrollTop = (keepInput && !cbAtBottom) ? cbTop : cb.scrollHeight;  // follow new messages unless ops scrolled up
+  if (keepInput) document.querySelector('#detail .tl').scrollTop = tlTop;
   if (typed) $('opsText').value = typed;
   const act = (path, body) => api(`/api/ops/conversations/${selected}/${path}`, {method:'POST', body: JSON.stringify(body||{})}).then(() => { loadDetail(); loadList(); }).catch(e => toast(e.message));
   if ($('tko')) $('tko').onclick = () => act('takeover');
