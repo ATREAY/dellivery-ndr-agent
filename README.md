@@ -2,7 +2,7 @@
 
 An agent that contacts customers after a failed cash-on-delivery attempt, in their language and script, and fixes what can be fixed. It can book a new slot, correct the address (pincode checked with the TMS first), or switch the order to prepaid. When the customer insists, it confirms the return. Every outcome is written back to the TMS idempotently, and the NDR desk can watch and take over any conversation.
 
-**Live:** `https://<your-service>.onrender.com` · **Ops console:** `/console` (user `ops`, password `dellivery-demo`) · **Health:** `/health`
+**Live:** https://dellivery-ndr-agent.onrender.com · **Ops console:** `/console` (user `ops`, password `dellivery-demo`) · **Health:** `/health`
 
 ## Results
 
@@ -16,7 +16,7 @@ An agent that contacts customers after a failed cash-on-delivery attempt, in the
 
 Full per-action and per-language tables are in [docs/eval_results.md](docs/eval_results.md). Ritu's threshold was ₹10 per rescue. If the optional LLM fallback is on, each call costs about ₹0.002 at Gemini Flash list price, and it is only used for messages the rules don't recognise.
 
-Live check against the **real** sandbox: `python scripts/live_smoke.py --app <url>` creates a fresh tenant and NDRs, talks through the eval hooks, then reads the TMS back (8/8 passing). The real poller paginated all 2,000 NDRs with 41 requests in 92 s, with no 429s; the one 500 was retried.
+Live check against the **real** sandbox: `python scripts/live_smoke.py --app https://dellivery-ndr-agent.onrender.com` creates a fresh tenant and NDRs, talks through the eval hooks, then reads the TMS back (8/8 passing). The real poller paginated all 2,000 NDRs with 41 requests in 92 s, with no 429s; the one 500 was retried.
 
 ## Requirements map
 
