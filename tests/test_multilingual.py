@@ -109,3 +109,48 @@ def test_dates_times_and_amounts_are_not_addresses(text, offset, slot):
 def test_multiword_city_and_landmark_after_pincode(text, line1, landmark):
     a = parse_address(text, "Mumbai")
     assert a["line1"] == line1 and a["landmark"] == landmark
+
+
+@pytest.mark.parametrize("text,offset,slot", [
+    ("naalaiku saayangalam anupunga", 1, "evening"),
+    ("cash ready illa, nalanniku saayangalam 6 manikku vaanga", 2, "evening"),
+    ("nalaiku kaalaila 10 manikku", 1, "morning"),
+    ("phone silent la irundhuchu sorry. naalaiku lunch apram anupunga", 1, "afternoon"),
+    ("naalaiku kaalai... illa illa, budhan kizhamai madhiyam", 2, "afternoon"),
+])
+def test_tanglish_schedule(text, offset, slot):
+    p = parse(text, MON)
+    assert p.lang == "ta" and (p.day - MON).days == offset and p.slot == slot
+
+
+@pytest.mark.parametrize("text,flag", [
+    ("online link anupunga, pay pannidren", "prepaid"),
+    ("enaku idhu vendam pa, cancel pannunga", "dont_want"),
+    ("vendam, thirupi anupunga", "dont_want"),
+    ("message anupadheenga", "stop"),
+    ("seri", "affirm"),
+])
+def test_tanglish_intents(text, flag):
+    assert getattr(parse(text, MON), flag)
+
+
+@pytest.mark.parametrize("text,offset,slot", [
+    ("kal subah... nahi nahi, budhvaar ko shaam ko", 2, "evening"),
+    ("मैं कल सुबह... नहीं, बुधवार दोपहर को घर पे रहूँगा", 2, "afternoon"),
+    ("tomorrow morning, no wait, thursday evening", 3, "evening"),
+    ("tomorrow evening, no problem", 1, "evening"),
+])
+def test_self_correction_uses_the_final_choice(text, offset, slot):
+    p = parse(text, MON)
+    assert (p.day - MON).days == offset and p.slot == slot
+
+
+def test_rejected_pincode_is_dropped():
+    a = parse_address("pincode 600020 nu podunga, 600028 illa. address No 41, 2nd Main Road, Adyar, Chennai. "
+                      "Adyar depot pakkathula", "Chennai")
+    assert a["pincode"] == "600020" and a["line1"] == "No 41, 2nd Main Road, Adyar" and a["landmark"] == "Adyar depot"
+
+
+@pytest.mark.parametrize("text", ["नालायक कंपनी, बदतमीज़ लोग", "muttaal company", "gadhe ho tum sab"])
+def test_more_abuse(text):
+    assert parse(text, MON).abuse

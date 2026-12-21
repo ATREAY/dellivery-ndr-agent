@@ -24,6 +24,42 @@ HINGLISH_MARKERS = re.compile(
     re.I)
 
 
+# Tamil written in English letters ("naalaiku saayangalam anupunga"). Detected as Tamil, and its words are
+# mapped to English equivalents so the same rules apply (rules see "tomorrow evening send").
+TANGLISH_MARKERS = re.compile(
+    r"\b(pannunga|pannu|panni|pannidren|pannalama|pannidunga|anupunga|anuppunga|anupu|anupidren|anupadheenga|"
+    r"anupatheenga|naalaiku|naalaikku|nalaiku|nalaikku|naalai|nalanniku|naalanniku|saayangalam|sayangalam|"
+    r"kaalai|kaalaila|kaalaiyila|madhiyam|mathiyam|vendam|venaam|venam|seri|aama|aamaa|illa|illai|irundhen|"
+    r"irundhuchu|kizhamai|manikku|kaasu|thappu|pakkathula|enaku|enakku|vaanga|sollunga|mudiyala|veedu|"
+    r"thirupi|thiruppi|romba|nalla|apram|appuram)\b", re.I)
+TANGLISH_MAP = [
+    (r"\b(?:nalanniku|naalanniku|naalai\s+marunaal|naalanikku)\b", " day after tomorrow "),
+    (r"\b(?:naalaiku|naalaikku|nalaiku|nalaikku|naalai)\b", " tomorrow "),
+    (r"\binniku\b|\binnaiku\b", " today "),
+    (r"\b(?:saayangalam|sayangalam|saayngalam|saayangaalam)\b", " evening "),
+    (r"\b(?:kaalaila|kaalaiyila|kaalai|kalaila)\b", " morning "),
+    (r"\b(?:madhiyam|mathiyam|madhiyaanam)\b|\blunch\s+(?:apram|appuram|aprom)\b", " afternoon "),
+    (r"\b(\d{1,2})\s*manikku\b|\b(\d{1,2})\s*mani\b", r" \1\2 baje "),
+    (r"\bthingal(?:\s*kizhamai)?\b", " monday "), (r"\bsevvai(?:\s*kizhamai)?\b", " tuesday "),
+    (r"\bbudhan(?:\s*kizhamai)?\b", " wednesday "), (r"\bviyazhan(?:\s*kizhamai)?\b", " thursday "),
+    (r"\bvelli(?:\s*kizhamai)?\b", " friday "), (r"\bsani(?:\s*kizhamai)?\b", " saturday "),
+    (r"\b(?:message|msg|sms)\s+(?:anupadheenga|anupatheenga|anuppadheenga|venam|vendam|venaam)\b|\bstop\s+pannunga\b", " stop messaging "),
+    (r"\b(?:thirupi|thiruppi)\s+anup\w*|\breturn\s+pannunga\b", " return it "),
+    (r"\b(?:vendam|venaam|venam)\b", " don't want "),
+    (r"\bcancel\s+pannunga\b", " cancel "),
+    (r"\b(?:cash|kaasu|panam)\s+(?:ready\s+)?illa\b", " no cash "),
+    (r"\b(?:online|gpay|phonepe|paytm|upi)\s+la\b|\bonline\s+link\b|\blink\s+anup\w*", " pay online "),
+    (r"^\s*(?:seri|sari|aama|aamaa|aamam)\b", " yes "),
+]
+
+
+def tanglish_to_english(text: str) -> str:
+    t = text
+    for pat, rep in TANGLISH_MAP:
+        t = re.sub(pat, rep, t, flags=re.I)
+    return re.sub(r"\s+", " ", t).strip()
+
+
 def detect_language(text: str) -> str | None:
     """Returns en | hinglish | hi | ta, or None when the text carries no language signal
     (e.g. "STOP", "ok", "411021"), in which case the caller keeps the current language."""
@@ -34,6 +70,8 @@ def detect_language(text: str) -> str | None:
     words = re.findall(r"[A-Za-z]+", text)
     if not words:
         return None
+    if TANGLISH_MARKERS.search(text):
+        return "ta"
     if len(HINGLISH_MARKERS.findall(text)) >= 1:
         return "hinglish"
     neutral = {"stop", "ok", "okay", "yes", "no", "sorry", "pin", "pincode", "upi", "cod"}
@@ -53,7 +91,8 @@ STOP_FILLER = {"please", "pls", "plz", "messaging", "messages", "message", "msg"
                "texts", "karna", "kardo", "kar do", "bhai", "now!", "plz"}
 STOP_PHRASES = re.compile(
     r"\bunsubscribe\b|\bopt[\s-]?out\b|don'?t (message|text|contact) me|do not (message|text|contact) me|"
-    r"stop (messaging|texting|contacting|sending)|(messages?|msgs?) band kar|message (mat|band) kar|msg (mat|band) kar|message mat bhej|"
+    r"stop (messaging|texting|contacting|sending)|(?:message|msg|sms)\s*(?:mat|na|naa)\s*(?:bhej|kar)\w*|(?:message|msg|sms)\w*\s+bhejna\s+band|anubsubscribe|"
+    r"अनसब्सक्राइब|(messages?|msgs?) band kar|message (mat|band) kar|msg (mat|band) kar|message mat bhej|"
     r"मैसेज (मत|बंद)|संदेश (मत|बंद)|मुझे मैसेज मत|भेजना बंद|मैसेज भेजना|"
     r"நிறுத்து|நிறுத்துங்கள்|செய்தி அனுப்ப வேண்டாம்|மெசேஜ் அனுப்ப வேண்டாம்|stop pannunga|stop பண்ணுங்க|"
     r"(?:message|msg|மெசேஜ்|செய்தி)\S*\s+(?:பண்ண\s+|அனுப்ப\s+)?(?:வேண்டாம்|வேணாம்|அனுப்பாதீங்க|அனுப்பாதே)|"
@@ -76,7 +115,8 @@ ABUSE = re.compile(
     r"\b(idiot|idiots|stupid|useless|worst|go to hell|nonsense|bloody|shut up|bastard|fool|fools|damn|"
     r"f+u+c+k\w*|wtf|bullshit|crap|scam|cheat|cheaters|fraud|morons?|"
     r"pagal|bekaar|bekar|bakwas|bakwaas|dimaag mat khao|chutiya\w*|kamina|kamine|ullu|gadha|saala|saale|"
-    r"harami|bewakoof|bewakuf|ghatiya|bekar log|loosu|lusu)\b|बेकार|पागल|बकवास|परेशान मत|दिमाग मत|कमीने|उल्लू|गधे|बेवकूफ|घटिया|"
+    r"harami|bewakoof|bewakuf|ghatiya|bekar log|loosu|lusu|nalayak|nalaayak|gadhe|gadha|gadhon|badtameez|badtamiz|"
+    r"muttaal|muttal|kenaya)\b|नालायक|बदतमीज़|बदतमीज|बेकार|पागल|बकवास|परेशान मत|दिमाग मत|कमीने|उल्लू|गधे|बेवकूफ|घटिया|"
     r"பயனற்ற|தொல்லை|முட்டாள்|லூசு|மோசமான|ஏமாற்று|கேவலம்|வேஸ்ட்|மடையன்|வாய மூடு|வாயை மூடு", re.I)
 
 PRICE_ASK = re.compile(
@@ -104,6 +144,7 @@ DONT_WANT = re.compile(
     r"take it back|not interested|refuse|nahi chahiye|chahiye nahi|nahi lena|nahi lunga|nahi leni|wapas le jao|"
     r"vapas le jao|wapas bhej|wapas kar|lauta ?do|lautado|return to seller|send back|"
     r"\b(?:please|pls|plz|kindly)\s+return\b|return the (?:parcel|order|package|item)|by mistake|"
+    r"^\s*return\s*(?:it|pls|plz|please|back)?\s*[.!]*\s*$|\breturn\s+(?:pls|plz|please|kar\s*do|karo|kardo)\b|\bno need\b|"
     r"नहीं चाहिए|नही चाहिए|वापस ले|वापस भेज|वापस कर|रिटर्न कर|लौटा दो|रद्द|नहीं लेना|"
     r"வேண்டாம்|வேணாம்|return பண்ண|return பண்ணி|ரிட்டர்ன் பண்ணி|ரிட்டர்ன் பண்ணு|திருப்பி அனுப்பு|திருப்பி எடு|ரத்து", re.I)
 
@@ -179,9 +220,30 @@ class Parsed:
                     self.prepaid, self.affirm, self.deny, self.has_schedule, self.has_address_info, self.no_cash])
 
 
+CORRECTION = re.compile(r"\b(?:no\s+wait|wait\s+no|no\s+no|nahi\s+nahi|illa\s+illa|i\s+mean|actually|sorry,?\s+i\s+mean|"
+                        r"nahi|nahin|illa|no)\b[\s,.!…]*|नहीं[\s,.!…]*|இல்ல[\s,.!…]*", re.I)
+
+
+def _schedule_from(t: str, today: date) -> tuple[date | None, str | None]:
+    """'kal subah... nahi nahi, budhvaar ko shaam ko' -> Wednesday evening: what follows the last
+    correction wins; anything it doesn't say falls back to the earlier part."""
+    day, slot = _day_without_pins(t, today), parse_slot(t)
+    marks = [m for m in CORRECTION.finditer(t) if m.start() > 0]
+    for m in reversed(marks):
+        tail = t[m.end():]
+        tday, tslot = _day_without_pins(tail, today), parse_slot(tail)
+        if tday or tslot:
+            head = t[:m.start()]
+            return tday or _day_without_pins(head, today), tslot or parse_slot(head)
+    return day, slot
+
+
 def parse(text: str, today: date, city: str | None = None, address_flow: bool = False) -> Parsed:
-    t = text.strip()
-    p = Parsed(text=t, lang=detect_language(t))
+    raw = text.strip()
+    lang = detect_language(raw)
+    # Tanglish: rules run on an English rendering; the address keeps the customer's own words
+    t = tanglish_to_english(raw) if lang == "ta" and not TAMIL.search(raw) else raw
+    p = Parsed(text=raw, lang=lang)
     p.stop = is_stop(t)
     p.abuse = bool(ABUSE.search(t))
     p.price_ask = bool(PRICE_ASK.search(t))
@@ -197,7 +259,7 @@ def parse(text: str, today: date, city: str | None = None, address_flow: bool = 
     p.deny = bool(DENY.search(t)) and not p.affirm
     p.address_talk = bool(ADDRESS_TALK.search(t))
     # phone numbers / emails are never part of an address ("call me on 98xxxxxxxx, ...")
-    t_addr = _strip_contacts(t)
+    t_addr = _strip_contacts(raw)
     p.pincodes = find_pincodes(t_addr, strict=not address_flow)
     p.address = parse_address(t_addr, city, strict=not address_flow) \
         if (p.pincodes or p.address_talk or "," in t_addr) else {}
@@ -207,8 +269,7 @@ def parse(text: str, today: date, city: str | None = None, address_flow: bool = 
     if p.address.get("has_address"):
         p.day, p.slot = None, None  # "2nd Cross", "45/2" are not dates
     else:
-        p.day = _day_without_pins(t, today)
-        p.slot = parse_slot(t)
+        p.day, p.slot = _schedule_from(t, today)
         # "What is the cricket score today?" mentions a day but is not a reschedule
         if p.day and not p.slot and (p.off_topic or ("?" in t and not DELIVERY_VERB.search(t))):
             p.day = None

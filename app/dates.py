@@ -28,7 +28,7 @@ DAY_WORDS: list[tuple[str, int]] = [
     (r"\bparso\b|\bparson\b|\bparsoon\b|\bparsu\b", 2),
     (r"परसों|परसो", 2),
     (r"நாளை\s*மறுநாள்|நாளைமறுநாள்|மறுநாள்|நாளன்னைக்கு|நாளன்னிக்கு", 2),
-    (r"\btomorrow\b|\btmrw\b|\btmr\b|\btomoro\b|\btommorow\b|\btomorow\b|\btmro\b|\btommrow\b|\btomm\b", 1),
+    (r"\btomorrow\b|\btmrw\b|\btmr\b|\btomoro\b|\btommorow\b|\btomorow\b|\btmro\b|\btommrow\b|\btomm\b|\btmrow\b|\btmorow\b|\btmmrw\b", 1),
     (r"\bkal\b|\bkall\b", 1),
     (r"कल", 1),
     (r"நாளை", 1),
@@ -38,12 +38,12 @@ DAY_WORDS: list[tuple[str, int]] = [
 ]
 
 WEEKDAYS: list[tuple[str, int]] = [
-    (r"\bmon(day)?\b|\bsom[vw]aa?r\b|सोमवार|திங்கள்", 0),
-    (r"\btue(s|sday)?\b|\bmangal[vw]aa?r\b|\bmangal\b|मंगलवार|செவ்வாய்", 1),
-    (r"\bwed(nesday)?\b|\bbudh[vw]aa?r\b|\bbudh\b|बुधवार|புதன்", 2),
-    (r"\bthu(rs|rsday)?\b|\bguru[vw]aa?r\b|\bbrihaspati[vw]ar\b|गुरुवार|बृहस्पतिवार|வியாழன்", 3),
-    (r"\bfri(day)?\b|\bshukra[vw]aa?r\b|शुक्रवार|வெள்ளி", 4),
-    (r"\bsat(urday)?\b|\bshani[vw]aa?r\b|शनिवार|சனி", 5),
+    (r"\bmon(day)?\b|\bsom[vw]aa?r\b|सोमवार|திங்கட்கிழமை|திங்கள்", 0),
+    (r"\btue(s|sday)?\b|\bmangal[vw]aa?r\b|\bmangal\b|मंगलवार|செவ்வாய்க்கிழமை|செவ்வாய்", 1),
+    (r"\bwed(nesday)?\b|\bbudh[vw]aa?r\b|\bbudh\b|बुधवार|புதன்கிழமை|புதன்", 2),
+    (r"\bthu(rs|rsday)?\b|\bguru[vw]aa?r\b|\bbrihaspati[vw]ar\b|गुरुवार|बृहस्पतिवार|வியாழக்கிழமை|வியாழன்", 3),
+    (r"\bfri(day)?\b|\bshukra[vw]aa?r\b|शुक्रवार|வெள்ளிக்கிழமை|வெள்ளி", 4),
+    (r"\bsat(urday)?\b|\bshani[vw]aa?r\b|शनिवार|சனிக்கிழமை|சனி", 5),
     (r"\bsun(day)?\b|\braviwar\b|\bravivar\b|\bitwar\b|रविवार|इतवार|ஞாயிறு", 6),
 ]
 
@@ -53,7 +53,7 @@ MONTHS = {m: i for i, m in enumerate(
 SLOT_WORDS: list[tuple[str, str]] = [
     (r"\bmorning\b|\bmorn\b|\bsubah\b|\bsubha\b|\bsuba\b|सुबह|காலை|\bmrng\b|\bmorng\b|"
      r"\b(?:before|b4|till|by)\s*(?:12|11|10|noon)\b", "morning"),
-    (r"\bafternoon\b|\bnoon\b|\blunch\b|\bdopahar\b|\bdopehar\b|\bdophar\b|\bdupahar\b|दोपहर|மதியம்|மத்தியானம்", "afternoon"),
+    (r"\bafternoon\b|\baftrnoon\b|\baftnoon\b|\bafternon\b|\bnoon\b|\blunch\b|\bdopahar\b|\bdopehar\b|\bdophar\b|\bdupahar\b|दोपहर|மதியம்|மத்தியானம்", "afternoon"),
     (r"\bevening\b|\beve\b|\bnight\b|\bshaam\b|\bsham\b|\bshyam\b|शाम|மாலை|சாயங்காலம்|இரவு|"
      r"\bevng\b|\bevnng\b|\beveng\b|\bevning\b|\bafter office\b", "evening"),
 ]

@@ -351,7 +351,7 @@ def _dispatch(db, conv: Conversation, ship: Shipment, text: str) -> list[str]:
         return _address_flow(db, conv, ship, lang, cfg, p, d)
     if p.has_schedule:
         return _schedule_flow(db, conv, ship, lang, cfg, p, d)
-    if p.bot_q:
+    if p.bot_q and not p.off_topic:  # "are you a bot? tell me a joke" -> the joke part is off-topic
         return [t("bot_answer", lang) + current_question(conv, ship, lang)]
     if p.no_cash:
         return [t("ask_cod_choice", lang)]

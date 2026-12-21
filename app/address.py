@@ -12,9 +12,9 @@ PIN_RE = re.compile(rf"(?:{PIN_LABEL}\s*(?:is|hai|है|:|-)?\s*)?(?<!\d)(\d{{5
 
 LANDMARK_PREFIX = re.compile(
     r"^(?:landmark(?:\s+is)?\s*[:\-]?\s*)?(?:(near(?:by)?|nr\.?|close to|next to|beside|behind|opp\.?|opposite|"
-    r"in front of|नज़दीक|नजदीक|पास में|पास)\s+)?(.+)$", re.I)
+    r"in front of|नज़दीक|नजदीक|पास में|पास|அருகில்|அருகே|பக்கத்தில்)\s+)?(.+)$", re.I)
 LANDMARK_START = re.compile(r"^(?:(?:landmark|near(?:by)?|nr\.?|close to|next to|beside|behind|opp\.?|opposite|in front of)\b|"
-                            r"(?:नज़दीक|नजदीक|लैंडमार्क)\s)", re.I)
+                            r"(?:नज़दीक|नजदीक|लैंडमार्क|அருகில்|அருகே|பக்கத்தில்)\s)", re.I)
 LANDMARK_ANYWHERE = re.compile(
     r"\b(?:ke\s+(?:paas|pass|pas|saamne|samne|peeche|piche|bagal)|near|opposite|behind|next to)\b|"
     r"के\s+(?:पास|सामने|पीछे|बगल)|पास में|அருகில்|அருகே|பக்கத்தில்|பக்கத்துல|கிட்ட|எதிரில்|எதிர்ல|பின்னால்|பின்னாடி", re.I)
@@ -23,18 +23,18 @@ LANDMARK_LABEL = re.compile(r"^(?:landmark|लैंडमार्क|லேண
 LANDMARK_SUFFIX = re.compile(
     r"^(.+?)\s+(?:ke\s+paas|ke\s+pass|ke\s+pas|ke\s+saamne|ke\s+samne|ke\s+peeche|ke\s+bagal\s+mein|"
     r"के\s+पास|के\s+सामने|के\s+पीछे|के\s+बगल\s+में|அருகில்|அருகே|பக்கத்தில்|பக்கத்துல|கிட்ட|எதிரில்|எதிரே|"
-    r"எதிர்ல|பின்னால்|பின்னாடி)$", re.I)
+    r"எதிர்ல|பின்னால்|பின்னாடி|pakkathula|pakkathil|kitta|ethirla|ethire|pinnadi)$", re.I)
 KEEP_DIRECTION = re.compile(r"^(opp\.?|opposite|behind|in front of|next to|beside)\b", re.I)
 # start of the real address inside a clause: "it should be Flat 302" -> "Flat 302"
-HOUSE_START = re.compile(r"\b(?:flat|house|h\.?\s?no|plot|room|door|shop|block|bldg|building|makan|ghar)\b|हाउस|"
-                         r"\bno\.?\s*\d|\b[A-Z]{1,2}-\d|\b\d|मकान|फ्लैट|फ़्लैट|प्लॉट|घर|வீடு|பிளாட்", re.I)
+HOUSE_START = re.compile(r"\b(?:flat|house|h\.?\s?no|plot|room|door|shop|block|bldg|building|makan|ghar|veedu|kadhavu)\b|हाउस|"
+                         r"\bno\.?\s*\d|\b[A-Z]{1,2}-\d|\b\d|मकान|फ्लैट|फ़्लैट|प्लॉट|घर|கதவு எண்|வீட்டு எண்|எண்|வீடு|பிளாட்", re.I)
 TIME_EXPR = re.compile(r"\b\d{1,2}(?::\d{2})?\s*(?:am|pm|baje|bje)\b|\b\d{1,2}\s*(?:-|–|to)\s*\d{1,2}\b|"
                        r"\b\d\s*(?:days?|din)\b|\b(?:after|before|b4|till)\s+\d{1,2}\b|\d+\s*%|\d{1,2}\s*(?:बजे|மணி)|"
                        r"\b\d{1,2}(?:st|nd|rd|th)\b|\d{1,2}\s*(?:tarikh|tareekh|तारीख|தேதி)|\d{1,2}\s*(?:से|முதல்)\s*\d{1,2}|"
                        r"(?:₹|rs\.?|inr)\s*\d+|\b\d{2,5}\s*(?:rs|rupees|rupaye|रुपये|ரூபாய்)\b|\b\d{3,5}\s+(?:ready|cash)\b", re.I)
 # a number alone is not an address: it needs a pincode, an address word or a house word
 HOUSE_WORD = re.compile(r"\b(?:flat|house|h\.?\s?no|plot|room|door|shop|block|bldg|building|makan|no\.?\s*\d)|"
-                        r"\b[A-Z]{1,2}-?\d|\b\d+\s*/\s*\d+|\b\d+-?[A-Za-z]\b|मकान|फ्लैट|प्लॉट|हाउस|வீடு|பிளாட்|-बी\b", re.I)
+                        r"\b[A-Z]{1,2}-?\d|\b\d+\s*/\s*\d+|\b\d+-?[A-Za-z]\b|मकान|फ्लैट|प्लॉट|हाउस|வீடு|பிளாட்|எண்|-बी\b", re.I)
 
 ADDRESS_WORDS = re.compile(
     r"\b(flat|house|h\.?\s?no|plot|door|floor|block|sector|road|rd|street|st|lane|gali|nagar|colony|"
@@ -76,7 +76,7 @@ CITIES = {"mumbai", "delhi", "new delhi", "bengaluru", "bangalore", "chennai", "
           "lucknow", "patna", "jaipur", "coimbatore", "madurai", "gurugram", "gurgaon", "noida", "ahmedabad",
           "thane", "navi mumbai", "indore", "nagpur", "bhopal", "surat", "kanpur", "ghaziabad", "faridabad",
           "jabalpur", "varanasi", "agra", "chandigarh", "kochi", "trichy", "salem", "vizag", "visakhapatnam",
-          "vellore", "tiruppur", "erode", "tirunelveli", "mysuru", "mysore", "dehradun", "kota", "ranchi",
+          "hyd", "blr", "vellore", "tiruppur", "erode", "tirunelveli", "mysuru", "mysore", "dehradun", "kota", "ranchi",
           "raipur", "bhubaneswar", "guwahati", "ludhiana", "amritsar", "meerut", "prayagraj", "allahabad",
           "मुंबई", "दिल्ली", "नई दिल्ली", "लखनऊ", "पटना", "जयपुर", "भोपाल", "इंदौर", "कानपुर", "नागपुर",
           "फरीदाबाद", "गुरुग्राम", "नोएडा", "गाज़ियाबाद", "गाजियाबाद", "वाराणसी", "आगरा", "कोटा", "देहरादून",
@@ -110,6 +110,8 @@ def parse_address(text: str, city: str | None = None, strict: bool = True) -> di
     cities = CITIES | ({city.lower()} if city else set())
     # "landmark: X" / "pincode: 123456" must not be split as sentences
     text = re.sub(rf"\b(landmark|{PIN_LABEL})\s*[:\-]\s*", r"\1 ", text, flags=re.I)
+    # "pincode 600020, 600028 illa": a number the customer rejects is neither the pincode nor the address
+    text = re.sub(r"[,.]?\s*\b\d{6}\s+(?:illa|illai|nahi|nahin|not|no|नहीं|இல்ல)\b[,.]?", ",", text, flags=re.I)
     pins = find_pincodes(text, strict=strict)
     pincode = pins[0] if pins else None
 

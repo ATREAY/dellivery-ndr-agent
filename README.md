@@ -14,7 +14,7 @@ An agent that contacts customers after a failed cash-on-delivery attempt, in the
 | Refund or discount promises | 0 | 0 |
 | AI cost per rescued shipment | **₹0.00** (rules handled every message; LLM fallback never needed) | ₹0.00 |
 
-**New phrasings:** the pilot score is optimistic, because the rules were written against those 300. On a **blind set of 150 new conversations** written by a separate LLM session that never saw the code, the first run scored **123/150 (82%)**, with 0 unsafe promises and 0 double reschedules. Most misses were the bot asking again, not a wrong write. After fixing the generic gaps it exposed (with a test for each), the set scores 149/150. The full story is in [docs/eval_results.md](docs/eval_results.md#how-well-it-generalises-read-this-first).
+**New phrasings:** the pilot score is optimistic, because the rules were written against those 300. On a **blind set of 150 new conversations** written by a separate LLM session that never saw the code, the first run scored **123/150 (82%)**, with 0 unsafe promises and 0 double reschedules. Most misses were the bot asking again, not a wrong write. After fixing the generic gaps it exposed (with a test for each), the set scores 149/150. A second, deliberately harder blind set (terse, typos, Tanglish, self-corrections) scored **111/150 (74%)** on first run, with Tamil the weak spot; it scores 148/150 after fixes. Expect real unseen traffic between those first-run numbers: the confirm-before-write step and the ops queue catch the rest. The full story is in [docs/eval_results.md](docs/eval_results.md#how-well-it-generalises-read-this-first).
 
 Full per-action and per-language tables are in [docs/eval_results.md](docs/eval_results.md). Ritu's threshold was ₹10 per rescue. If the optional LLM fallback is on, each call costs under ₹0.01 at Gemini Flash list price (about 400 tokens in, 60 out), and it is only used for messages the rules don't recognise.
 
@@ -75,9 +75,9 @@ Both hooks are synchronous. The reply returns only after any TMS write-back has 
 
 | What | How | Result |
 |---|---|---|
-| Unit and integration tests | `python -m pytest -q` | 169 pass: TMS client, idempotency under chaos, agent flows, red-team, multilingual, fuzz, concurrency, failures, metrics, PII |
+| Unit and integration tests | `python -m pytest -q` | 188 pass: TMS client, idempotency under chaos, agent flows, red-team, multilingual, fuzz, concurrency, failures, metrics, PII |
 | Pilot conversations | `python scripts/eval_harness.py [--chaos]` | 300/300 clean, and 300/300 with 30% 500s plus 20% lost responses |
-| Unseen phrasings | `--data data/blind_conversations.jsonl` | 123/150 (82%) on first run; 149/150 after fixes |
+| Unseen phrasings | `--data data/blind_conversations.jsonl`, `blind2_conversations.jsonl` | First runs 82% and 74% (harder set); 149/150 and 148/150 after fixes |
 | Judge-style live check | `python scripts/live_smoke.py --app URL` | 8/8 against the real sandbox, including the deployed app |
 | Parallel load on the live app | `python scripts/live_load.py --app URL` | 28 parallel conversations (20 keys plus 8 on one key): all written exactly once. Reply p50 6.6 s, p95 11.6 s, max 19.8 s |
 | Kill and restart, TMS outage | `python scripts/restart_check.py` | 7/7: resumes mid-chat; during the outage the customer gets a holding reply under 20 s and the write finishes once after restart; reminder still sent once |
@@ -141,7 +141,7 @@ uvicorn app.main:app --reload --port 8000   # SQLite by default; open http://loc
 In the console, **+ Test NDR** creates a fresh NDR in the sandbox and opens the customer's chat in a new tab, so you can play the customer.
 
 ```bash
-python -m pytest -q                             # 169 tests
+python -m pytest -q                             # 188 tests
 python scripts/eval_harness.py [--chaos]         # 300 sample conversations
 python scripts/live_smoke.py --app http://localhost:8000   # against the real TMS sandbox
 ```
@@ -154,7 +154,6 @@ python scripts/live_smoke.py --app http://localhost:8000   # against the real TM
 2. Push this repo to GitHub. On [render.com](https://render.com), choose **New → Blueprint**, pick the repo, and fill the values [render.yaml](render.yaml) asks for (`DATABASE_URL`, `TMS_API_KEY`, `OPS_PASSWORD`). After the first deploy, set `PUBLIC_URL` to the `onrender.com` URL.
 3. Keep it warm: free instances sleep after about 15 idle minutes. Set the GitHub repository variable `APP_URL` so [keepalive.yml](.github/workflows/keepalive.yml) pings `/health`, and add a free UptimeRobot monitor every 5 min as a backup.
 
-Hugging Face Docker Spaces also work where available (`scripts/deploy_hf.sh`).
 
 ## Repository layout
 
@@ -163,6 +162,6 @@ app/        agent.py (state machine) · nlu.py · address.py · dates.py · temp
             tms.py (client) · writeback.py (outbox) · ingest.py (poller/webhook/jobs) · main.py (API) · static/ (UI)
 config/     brands.yaml
 docs/       discovery.md · decisions.md · eval_results.md   (ARCHITECTURE.md is at the root)
-scripts/    eval_harness.py · live_smoke.py · live_load.py · restart_check.py · browser_check.py · latency_probe.py · debug_convs.py · deploy_hf.sh
-tests/      169 tests: TMS client, idempotency under chaos, adversarial and red-team conversations, multilingual phrasings, fuzz inputs, concurrency, dependency failures, metrics, PII and safety, API
+scripts/    eval_harness.py · live_smoke.py · live_load.py · restart_check.py · browser_check.py · latency_probe.py · debug_convs.py
+tests/      188 tests: TMS client, idempotency under chaos, adversarial and red-team conversations, multilingual phrasings, fuzz inputs, concurrency, dependency failures, metrics, PII and safety, API
 ```

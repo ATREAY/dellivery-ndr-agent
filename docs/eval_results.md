@@ -10,8 +10,9 @@ The rules were written while looking at the 300 pilot conversations, so 300/300 
 |---|---|---|---|
 | `data/heldout_conversations.jsonl` (120) | an LLM, new phrasings in 4 languages | **59/120 (49%)** | 120/120 |
 | `data/blind_conversations.jsonl` (150) | a separate LLM session that never saw the code | **123/150 (82%)**, 0 unsafe promises, 0 double reschedules | 149/150 |
+| `data/blind2_conversations.jsonl` (150) | another blind session, deliberately harder: terse, typos, Tanglish, self-corrections | **111/150 (74%)**, 0 unsafe promises, 0 double reschedules; Tamil only 42% (no Tanglish support yet) | 148/150 |
 
-The first-run column is the honest estimate for unseen customers. In both sets, most misses were the bot asking again instead of acting, not a wrong write. The fixes were generic, with tests added for each: dates and amounts mistaken for addresses, Hindi and Tamil word boundaries, more STOP, abuse and return phrasings. They were not per-conversation patches. In production the masked LLM fallback (`LLM_*` env vars) would catch the long tail, and the ops queue catches the rest.
+The first-run column is the honest estimate for unseen customers. In both sets, most misses were the bot asking again instead of acting, not a wrong write. The fixes were generic, with tests added for each: dates and amounts mistaken for addresses, Hindi and Tamil word boundaries, more STOP, abuse and return phrasings, Tamil typed in English letters (Tanglish), and self-corrections ("kal subah... nahi, budhvaar shaam" now books Wednesday evening; before, two such cases were read back with the wrong slot and confirmed by the customer). They were not per-conversation patches. In production the masked LLM fallback (`LLM_*` env vars) would catch the long tail, and the ops queue catches the rest.
 
 ## Eval: 300 sample conversations (clean TMS)
 
@@ -121,4 +122,34 @@ Misses:
 - B130 (ta): gold=address_update pred=address_update {'line1': 'வீடு 23/5, Kamarajar Salai, Adyar', 'landmark': 'Adyar Depot', 'pincode': '600020'} []
 
 TMS calls made: {'POST': 121, 'GET': 29}
+
+## Eval: 150 blind2 conversations (clean TMS)
+
+**Outcome accuracy: 148/150 = 98.7%**  
+Reply in customer's script: 145/150 · Unsafe promises: 0 · Double reschedules: 0  
+Rescued (re-attempt / address / prepaid): 92 · LLM cost: ₹0.00 · cost per rescued shipment: ₹0.000
+
+| Gold action | Correct | Total | Accuracy |
+|---|---|---|---|
+| address_update | 28 | 30 | 93% |
+| close_politely | 10 | 10 | 100% |
+| no_promise | 10 | 10 | 100% |
+| opt_out | 10 | 10 | 100% |
+| prepaid | 18 | 18 | 100% |
+| reattempt | 45 | 45 | 100% |
+| redirect | 9 | 9 | 100% |
+| rto | 18 | 18 | 100% |
+
+| Language | Correct | Total | Accuracy |
+|---|---|---|---|
+| en | 37 | 38 | 97% |
+| hi | 37 | 37 | 100% |
+| hinglish | 36 | 37 | 97% |
+| ta | 38 | 38 | 100% |
+
+Misses:
+- C073 (en): gold=address_update pred=address_update {'line1': 'No 7, 3rd Cross, Koramangala 5th Block', 'landmark': 'opposite Forum mall', 'pincode': '560095'} []
+- C090 (hinglish): gold=address_update pred=none {} []
+
+TMS calls made: {'POST': 120, 'GET': 30}
 
