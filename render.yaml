@@ -1,0 +1,26 @@
+# Render blueprint (free plan). New → Blueprint → pick this repo; fill the "sync: false" values when asked.
+services:
+  - type: web
+    name: dellivery-ndr-agent
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL        # Neon connection string
+        sync: false
+      - key: TMS_API_KEY         # your own sandbox key
+        sync: false
+      - key: PUBLIC_URL          # https://<service>.onrender.com (set after first deploy)
+        sync: false
+      - key: OPS_PASSWORD
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: ENABLE_EVAL_HOOKS
+        value: "true"
+      - key: ENABLE_POLLER
+        value: "true"
+      - key: ENABLE_JOBS
+        value: "true"
+      - key: OPT_OUT_SCOPE
+        value: shipment

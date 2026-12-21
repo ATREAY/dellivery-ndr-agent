@@ -1,0 +1,40 @@
+# Per-brand configuration (G2). Anything not set for a brand falls back to `default`.
+#   tone:            friendly | formal   (greeting style)
+#   allowed_actions: what the bot may write to the TMS for this brand. Anything else goes to the ops desk.
+#                    reattempt | address | payment_mode | rto
+#   languages:       languages the bot may reply in; others fall back to English
+#   quiet_hours:     IST window in which no reminder is sent (reminders wait until it ends)
+default:
+  tone: friendly
+  allowed_actions: [reattempt, address, payment_mode, rto]
+  languages: [en, hinglish, hi, ta]
+  support_contact: "support@dellivery.example"
+  quiet_hours: ["21:00", "09:00"]
+  max_unclear_before_handoff: 3
+
+brands:
+  Wakefit:
+    tone: formal
+  Lenskart Lite:
+    tone: formal
+  Bombay Shaving Co:
+    tone: formal
+  Sugar Cosmetics:
+    tone: friendly
+  Bewakoof:
+    tone: friendly
+  The Souled Store:
+    tone: friendly
+  Snitch:
+    tone: friendly
+  boAt:
+    tone: friendly
+  Plum:
+    tone: friendly
+  Mamaearth:
+    tone: friendly
+  # Example of a restricted brand: no RTO decided by the bot, the desk handles returns.
+  Demo Restricted Brand:
+    tone: formal
+    allowed_actions: [reattempt, address]
+    languages: [en, hi]

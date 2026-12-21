@@ -1,0 +1,85 @@
+# Decisions and trade-offs
+
+Each entry gives the decision, why, and what it costs.
+
+## 1. Rules first, LLM optional, and the LLM never writes replies
+- **Decision.** Language, intent, dates, slots and addresses come from deterministic rules in `nlu.py`, `dates.py` and `address.py`. Every reply is a reviewed template in four languages. An LLM is called only when the rules recognise nothing, and only to **classify** into a fixed set of intents.
+- **Why.**
+  - Legal said no customer numbers or addresses in third-party AI logs.
+  - Brands said no promises.
+  - Ritu wants cost per rescue under ₹10.
+  - Rules are instant, free and testable, and score 300/300 on the pilot set.
+  - A template can't hallucinate a refund or a date.
+- **Cost.** Phrasings the rules don't cover fall to the LLM, or to a polite "I didn't get that", then hand-off after 3 tries. Adding a language means writing templates.
+- **Free LLM options.** Any OpenAI-compatible endpoint works: Groq (free tier) or Google Gemini (free tier). Prompts are masked either way.
+
+## 2. Confirm, then write
+- **Decision.** Nothing goes to the TMS without a read-back and an explicit "yes": "Re-delivery on Tue, 22 Dec, evening (4–8 PM). Shall I book it?" A "no" or a correction goes back to collecting.
+- **Why.** This is the main defence against wrong reschedules. It also gives us an audit line: the timeline holds the customer's "yes" next to the exact payload.
+
+## 3. Idempotency: outbox and one key per NDR for re-attempts
+- **The problem.** The TMS dedupes only if we send `Idempotency-Key`, and it sometimes loses the response to a write that succeeded.
+- **Decision.**
+  - The key is `sha256(tenant | awb | ndr_id | "reattempt")` and **ignores the date**. One NDR can only ever get one re-attempt, so even a buggy second request with another date is deduped by the TMS, not double-booked.
+  - Address, payment mode, RTO and opt-out set values, so their payload is part of the key.
+- **Flow.**
+  1. Commit a `pending` outbox row.
+  2. POST. The client retries 5xx and timeouts **with the same key**.
+  3. Still no answer? GET the shipment. If the change is there (for a re-attempt: matching `next_attempt` *and* a `REATTEMPT_SCHEDULED` event newer than our row), mark it `confirmed` (`lost_response_verified` in the timeline).
+  4. Otherwise it stays `pending`, the customer hears "we're confirming", and the worker retries later with the same key.
+- **Guards.**
+  - A confirmed row is never re-sent.
+  - Re-attempt and RTO are mutually exclusive. The sandbox would accept both; we don't.
+  - If a 200 comes back with a different `next_attempt` (the key was reused for another date), it is marked `conflict` and sent to ops.
+- **Proof.**
+  - `tests/test_writeback.py` runs 60 NDRs × 3 attempts at 40% 500s and 40% lost responses: never more than one re-attempt.
+  - The chaos eval runs 300 conversations with 0 double reschedules.
+
+## 4. Rate limiting: token bucket per API key
+- **Decision.**
+  - 25 requests/min sustained with a burst of 5, so we can never exceed 30 in any 60 s window. The sandbox uses a fixed window and returns `Retry-After: 51`, which would stall a live chat for nearly a minute.
+  - One bucket **per key**, because the eval passes its own `tms_api_key` per conversation. Nothing is shared or cached across keys except pincode serviceability (global reference data).
+  - The poller is low priority: it only takes a token when at least 3 are free, so live chats always have headroom.
+  - On a 429 we empty the bucket and pause every caller on that key until `Retry-After`.
+
+## 5. Polling plus webhook
+Karan said the webhook drops events, so the poller is the source of truth. It reads every page and dedupes on `(tenant, ndr_id)`. The webhook is only a hint for speed: on receipt we re-read that AWB from the feed.
+
+Only NDRs from the last 2 h (`AUTO_CONTACT_MAX_AGE_H`; the brief's goal is contact within 30 min) are contacted automatically. Older ones show as "backlog" for the desk, because messaging someone about a week-old failed delivery is spam.
+
+## 6. STOP scope (open question for Legal)
+- **Decision.** STOP immediately closes the chat, calls the TMS opt-out, replies once, and the bot never replies again. Ops sending is blocked too.
+- **Scope.** Default **per shipment** (`OPT_OUT_SCOPE=shipment`): that's how the TMS models it (`/shipments/{awb}/opt-out`), and the sandbox reuses the same fake phone numbers for every NDR, so a per-phone block would silence unrelated test customers.
+- **Production.** `OPT_OUT_SCOPE=phone` blocks the person across future shipments (hashed phone, never stored in clear in the opt-out table).
+- **Strictness.** STOP detection is deliberately strict: "stop wasting my time" is abuse, not an opt-out (the gold labels agree). Opt-outs also cover "unsubscribe", "मैसेज बंद करो", "நிறுத்துங்கள்" and "stop bhejna band karo".
+
+## 7. PII policy
+- **Sent to an LLM (only when the rules fail):** text with phones, emails, all 4+ digit runs, house numbers and the customer's name masked. Addresses are **never** sent: address parsing is local.
+- **Timeline and logs:** customer text is stored masked. A logging filter masks every log record, including uvicorn access logs.
+- **Ops console:** behind a login. The phone is shown as `XXXXXX1234`. Name and address are shown, because the desk needs them to deliver.
+- **Tests:** canary phone and email never appear in the LLM request body, the timeline or the logs.
+
+## 8. Address handling
+The courier needs a house number, landmark and pincode (Fatima). An address counts only if it contains a number. A pincode is checked for format (6 digits, not starting with 0), then with the TMS pincode endpoint, before we ask for confirmation. The invalid pincode is quoted back ("41102 doesn't look right"). After three bad pincodes the chat goes to the desk.
+
+## 9. Things deliberately not done
+- **No re-attempt booked automatically after an address change or prepaid switch.** That would be a date the customer never chose. Open question 1 for the client.
+- **No second reminder.** Ritu: "One reminder. Then it comes to my team. We don't spam."
+- **Single process.** Per-conversation locks are in-memory, so we run one uvicorn worker. Scaling out would move the lock into Postgres (`SELECT … FOR UPDATE` on the conversation row).
+
+## 10. Walkthrough role-play: explaining a wrong reschedule to Ritu
+1. **Own it, with the timeline.** "Shipment X was booked for Tuesday evening. The timeline shows what the bot read back, the customer's 'yes', and the TMS response with the key it used."
+2. **Classify the cause:**
+   - Misunderstood date, e.g. "kal" read as tomorrow when they meant something else. The read-back used a full date and weekday, so this is rare, but we add the phrase to the test suite.
+   - The customer changed their mind after confirming. They can tell the bot, which routes changes to the desk.
+   - A system double-write. Impossible by design: one key per NDR. Show the outbox row.
+3. **Fix now:** the desk re-books in the TMS, and the conversation records the correction.
+4. **Prevent:** add the case to the regression suite, and track "post-confirmation change requests" as a guardrail metric.
+
+## 11. What I would measure in week 1
+See the end of `discovery.md`:
+- shadow mode, then a 50/50 randomised control
+- contact within 30 min, reply rate, outcome mix by reason and language
+- re-attempt **delivered** rate
+- wrong-write audit, opt-out, takeover and abuse rates
+- TMS retries and 5xx, and cost per rescue

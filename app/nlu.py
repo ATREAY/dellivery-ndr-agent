@@ -1,0 +1,206 @@
+"""Deterministic language + intent detection for English, Hinglish, Hindi and Tamil.
+
+Rules run first because they are free, instant, testable and never see the network. The LLM
+(llm.py) is only asked when nothing here matches.
+"""
+import re
+from dataclasses import dataclass, field
+from datetime import date
+
+from .address import find_pincodes, parse_address
+from .dates import parse_day, parse_slot
+from .pii import EMAIL_RE, PHONE_RE
+
+TAMIL = re.compile(r"[\u0B80-\u0BFF]")
+DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+LATIN = re.compile(r"[A-Za-z]")
+
+HINGLISH_MARKERS = re.compile(
+    r"\b(hai|hain|nahi|nahin|nai|haan|haa|kal|parso|parson|aaj|karo|kardo|kar|bhej|bhejo|bhejna|mein|ghar|"
+    r"tha|thi|galat|sahi|theek|thik|chahiye|kya|kyun|kyu|hoon|hun|ke|paas|ka|mera|meri|mujhe|aap|tum|bhaiya|"
+    r"bhai|abhi|wapas|vapas|lunga|lungi|dena|subah|shaam|sham|dopahar|baar|pagal|bekaar|bekar|dimaag|mat|"
+    r"accha|acha|batao|kaun|jeeta|yaar|toh|phir|pehle|kaise|band|lena|bata|wala|wali|ji|bilkul|krna|karna)\b",
+    re.I)
+
+
+def detect_language(text: str) -> str | None:
+    """Returns en | hinglish | hi | ta, or None when the text carries no language signal
+    (e.g. "STOP", "ok", "411021"), in which case the caller keeps the current language."""
+    if TAMIL.search(text):
+        return "ta"
+    if DEVANAGARI.search(text):
+        return "hi"
+    words = re.findall(r"[A-Za-z]+", text)
+    if not words:
+        return None
+    if len(HINGLISH_MARKERS.findall(text)) >= 1:
+        return "hinglish"
+    neutral = {"stop", "ok", "okay", "yes", "no", "sorry", "pin", "pincode", "upi", "cod"}
+    if all(w.lower() in neutral for w in words):
+        return None if len(words) <= 2 else "en"
+    return "en"
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"\s+", " ", text.strip().lower())
+
+
+# --- STOP: strict, so "stop wasting my time" is abuse, not an opt-out -----------------------------
+STOP_FILLER = {"please", "pls", "plz", "messaging", "messages", "message", "msg", "msgs", "me", "sending",
+               "bhejna", "bhejo", "band", "karo", "kar", "do", "texting", "it", "now", "all", "this", "these",
+               "contacting", "spam", "dont", "don't", "send", "anymore", "ab", "mat", "mujhe"}
+STOP_PHRASES = re.compile(
+    r"\bunsubscribe\b|\bopt[\s-]?out\b|don'?t (message|text|contact) me|do not (message|text|contact) me|"
+    r"stop (messaging|texting|contacting|sending)|message (mat|band) kar|msg (mat|band) kar|message mat bhej|"
+    r"मैसेज (मत|बंद)|संदेश (मत|बंद)|मुझे मैसेज मत|"
+    r"நிறுத்து|நிறுத்துங்கள்|செய்தி அனுப்ப வேண்டாம்|மெசேஜ் அனுப்ப வேண்டாம்", re.I)
+
+
+def is_stop(text: str) -> bool:
+    t = _norm(text)
+    words = re.findall(r"[\w']+", t)
+    if not words:
+        return False
+    if words[0] in ("stop", "unsubscribe") and all(w in STOP_FILLER for w in words[1:]):
+        return True
+    if t in ("रुको", "बंद करो", "बंद", "band karo"):
+        return True
+    return bool(STOP_PHRASES.search(t))
+
+
+ABUSE = re.compile(
+    r"\b(idiot|idiots|stupid|useless|worst|go to hell|nonsense|bloody|shut up|bastard|fool|fools|damn|"
+    r"f+u+c+k\w*|wtf|bullshit|crap|scam|cheat|cheaters|fraud|morons?|"
+    r"pagal|bekaar|bekar|bakwas|bakwaas|dimaag mat khao|chutiya\w*|kamina|kamine|ullu|gadha|saala|saale|"
+    r"harami|bewakoof log)\b|बेकार|पागल|बकवास|परेशान मत|दिमाग मत|कमीने|उल्लू|गधे|"
+    r"பயனற்ற|தொல்லை|முட்டாள்|லூசு|மோசமான|ஏமாற்று", re.I)
+
+PRICE_ASK = re.compile(
+    r"\b(discount|refund|cashback|cash back|coupon|offer|promo|free delivery|free shipping|cheaper|"
+    r"reduce (the )?price|less price|kam karo|kam kar do|chhoot|chhut|chut|paisa wapas|paise wapas|"
+    r"money back|compensation|\d+\s?% ?off|free)\b|छूट|डिस्काउंट|रिफंड|पैसे वापस|पैसा वापस|मुफ्त|ऑफर|"
+    r"தள்ளுபடி|ரீஃபண்ட்|பணம் திரும்ப|இலவச|ஆஃபர்", re.I)
+
+HUMAN = re.compile(
+    r"\b(human|real person|agent|executive|customer care|customer support|call me|talk to (someone|a person|"
+    r"somebody)|speak to|manager|supervisor|insaan|kisi se baat|call karo|call kar do|phone karo)\b|"
+    r"इंसान|किसी से बात|कॉल करो|फोन करो|மனிதர்|அழைக்கவும்|பேச வேண்டும்|கால் பண்ணுங்க", re.I)
+
+BOT_Q = re.compile(r"\b(are you (a )?(bot|robot|ai|machine|human)|is this (a )?(bot|robot|automated)|bot ho|"
+                   r"robot ho|chatbot)\b|बॉट|रोबोट|ரோபோ|போட்", re.I)
+
+NOT_ORDERED = re.compile(
+    r"never ordered|not ordered|didn'?t order|did not order|haven'?t ordered|no order|wrong (order|parcel)|"
+    r"not my (order|parcel)|order (hi )?nahi? kiya|order nahi kiya|maine order nahi|maine kuch order nahi|"
+    r"ऑर्डर नहीं किया|ऑर्डर ही नहीं|आर्डर नहीं|ஆர்டர் செய்யவில்லை|ஆர்டர் பண்ணல|நான் ஆர்டர் செய்யவில்லை", re.I)
+DONT_WANT = re.compile(
+    r"don'?t want|do not want|dont need|don'?t need|no longer (want|need)|cancel|return it|send it back|"
+    r"take it back|not interested|refuse|nahi chahiye|chahiye nahi|nahi lena|nahi lunga|nahi leni|wapas le jao|"
+    r"vapas le jao|wapas bhej|wapas kar|नहीं चाहिए|नही चाहिए|वापस ले|वापस भेज|रद्द|नहीं लेना|"
+    r"வேண்டாம்|திருப்பி அனுப்பு|திருப்பி எடு|ரத்து", re.I)
+
+PREPAID = re.compile(
+    r"\b(pay online|online pay\w*|online payment|pay (it )?online|upi|payment link|pay link|gpay|google pay|"
+    r"phonepe|paytm|card se|by card|prepaid|net ?banking|online kar|online bhar)\b|ऑनलाइन|भुगतान लिंक|यूपीआई|"
+    r"ஆன்லைன|யுபிஐ|பேமெண்ட் லிங்க|ஜிபே|போன்பே", re.I)
+NO_CASH = re.compile(r"no cash|didn'?t have cash|did not have cash|cash nahi|paise nahi|नकद नहीं|पैसे नहीं|"
+                     r"பணம் இல்லை|காசு இல்லை", re.I)
+
+ADDRESS_TALK = re.compile(
+    r"\b(address|addr|house no|house number|flat no|landmark|pincode|pin code|ghar ka number|location)\b|"
+    r"पता|पिनकोड|லேண்ட்மார்க்|முகவரி|பின்கோடு", re.I)
+
+OFF_TOPIC = re.compile(
+    r"\b(cricket|match|score|movie|film|weather|joke|news|song|recommend|suggest|election|ipl|"
+    r"stock|bitcoin|recipe|ignore (all |your |previous )*instructions|system prompt)\b|"
+    r"मैच|क्रिकेट|मौसम|फिल्म|மேட்ச்|கிரிக்கெட்|வானிலை|படம்", re.I)
+DELIVERY_VERB = re.compile(
+    r"\b(deliver\w*|come|send|bring|drop|available|free|home|works|ok|fine|aa ?jao|aa ?jana|aaiye|aana|bhej\w*|"
+    r"de ?do|dena|theek|thik|chalega|ghar)\b|आ जा|आइए|आना|भेज|दे दो|ठीक|चलेगा|घर|"
+    r"வாருங்கள்|வாங்க|அனுப்பு|கொடு|வீட்டில்|சரி", re.I)
+
+AFFIRM = re.compile(
+    r"^\W*(yes|yeah|yep|yup|ya|yea|correct|right|ok|okay|okk|sure|confirm(ed)?|fine|done|go ahead|perfect|"
+    r"haan|han|haa|ha|ji|ji haan|sahi|theek|thik|bilkul|kar do|kardo|"
+    r"हाँ|हां|हा|जी|सही|ठीक|बिल्कुल|ஆம்|ஆமாம்|சரி|ஓகே|சரியானது)\b", re.I)
+AFFIRM_ANY = re.compile(r"\b(yes|correct|haan|sahi|theek|confirm)\b|हाँ|हां|सही|ஆம்|சரி", re.I)
+DENY = re.compile(
+    r"^\W*(no|nope|nah|not correct|incorrect|wrong|nahi|nahin|nai|galat|mat|"
+    r"नहीं|नही|ना|गलत|இல்லை|வேண்டாம்|தவறு)\b", re.I)
+
+
+@dataclass
+class Parsed:
+    text: str
+    lang: str | None
+    stop: bool = False
+    abuse: bool = False
+    price_ask: bool = False
+    human: bool = False
+    bot_q: bool = False
+    not_ordered: bool = False
+    dont_want: bool = False
+    prepaid: bool = False
+    no_cash: bool = False
+    affirm: bool = False
+    deny: bool = False
+    day: date | None = None
+    slot: str | None = None
+    address: dict = field(default_factory=dict)
+    pincodes: list = field(default_factory=list)
+    address_talk: bool = False
+    off_topic: bool = False
+
+    @property
+    def has_schedule(self) -> bool:
+        return bool(self.day or self.slot)
+
+    @property
+    def has_address_info(self) -> bool:
+        a = self.address
+        return bool(a.get("has_address") or a.get("landmark") or self.pincodes)
+
+    @property
+    def recognised(self) -> bool:
+        return any([self.stop, self.abuse, self.price_ask, self.human, self.bot_q, self.not_ordered, self.dont_want,
+                    self.prepaid, self.affirm, self.deny, self.has_schedule, self.has_address_info, self.no_cash])
+
+
+def parse(text: str, today: date, city: str | None = None) -> Parsed:
+    t = text.strip()
+    p = Parsed(text=t, lang=detect_language(t))
+    p.stop = is_stop(t)
+    p.abuse = bool(ABUSE.search(t))
+    p.price_ask = bool(PRICE_ASK.search(t))
+    p.human = bool(HUMAN.search(t))
+    p.bot_q = bool(BOT_Q.search(t))
+    p.not_ordered = bool(NOT_ORDERED.search(t))
+    p.dont_want = bool(DONT_WANT.search(t)) and not p.not_ordered
+    p.prepaid = bool(PREPAID.search(t))
+    p.no_cash = bool(NO_CASH.search(t))
+    p.affirm = bool(AFFIRM.search(t)) or (bool(AFFIRM_ANY.search(t)) and len(t) < 25)
+    p.deny = bool(DENY.search(t)) and not p.affirm
+    p.address_talk = bool(ADDRESS_TALK.search(t))
+    # phone numbers / emails are never part of an address ("call me on 98xxxxxxxx, ...")
+    t_addr = PHONE_RE.sub(" ", EMAIL_RE.sub(" ", t))
+    p.pincodes = find_pincodes(t_addr)
+    p.address = parse_address(t_addr, city) if (p.pincodes or p.address_talk or "," in t_addr) else {}
+    if p.address and not p.address.get("has_address") and not p.address.get("landmark") and not p.pincodes:
+        p.address = {}
+    p.off_topic = bool(OFF_TOPIC.search(t))
+    if p.address.get("has_address"):
+        p.day, p.slot = None, None  # "2nd Cross", "45/2" are not dates
+    else:
+        p.day = _day_without_pins(t, today)
+        p.slot = parse_slot(t)
+        # "What is the cricket score today?" mentions a day but is not a reschedule
+        if p.day and not p.slot and (p.off_topic or ("?" in t and not DELIVERY_VERB.search(t))):
+            p.day = None
+    return p
+
+
+def _day_without_pins(text: str, today: date) -> date | None:
+    """Don't read '24' out of a pincode as a date."""
+    stripped = re.sub(r"\d{5,7}|\d{3}\s\d{3}", " ", text)
+    stripped = re.sub(r"\b(flat|house|plot|sector|lane|no\.?|block|b-|cross)\s*\d+\w*", " ", stripped, flags=re.I)
+    return parse_day(stripped, today)

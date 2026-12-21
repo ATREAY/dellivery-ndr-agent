@@ -1,0 +1,108 @@
+# Dellivery NDR rescue agent
+
+An agent that contacts customers after a failed cash-on-delivery attempt, in their language and script, and fixes what can be fixed. It can book a new slot, correct the address (pincode checked with the TMS first), or switch the order to prepaid. When the customer insists, it confirms the return. Every outcome is written back to the TMS idempotently, and the NDR desk can watch and take over any conversation.
+
+**Live:** `https://<your-service>.onrender.com` · **Ops console:** `/console` (user `ops`, password `dellivery-demo`) · **Health:** `/health`
+
+## Results
+
+| | Clean TMS | Chaos TMS (30% 500s + 20% lost write responses) |
+|---|---|---|
+| Outcome accuracy on the 300 sample conversations | **300/300 (100%)** | **300/300 (100%)** |
+| Replies in the customer's script (Tamil, Devanagari or Roman) | 300/300 | 300/300 |
+| Double reschedules | 0 | 0 |
+| Refund or discount promises | 0 | 0 |
+| AI cost per rescued shipment | **₹0.00** (rules handled every message; LLM fallback never needed) | ₹0.00 |
+
+Full per-action and per-language tables are in [docs/eval_results.md](docs/eval_results.md). Ritu's threshold was ₹10 per rescue. If the optional LLM fallback is on, each call costs about ₹0.002 at Gemini Flash list price, and it is only used for messages the rules don't recognise.
+
+Live check against the **real** sandbox: `python scripts/live_smoke.py --app <url>` creates a fresh tenant and NDRs, talks through the eval hooks, then reads the TMS back (8/8 passing). The real poller paginated all 2,000 NDRs with 41 requests in 92 s, with no 429s; the one 500 was retried.
+
+## Requirements map
+
+| Requirement | Where |
+|---|---|
+| **M1** Discovery note | [docs/discovery.md](docs/discovery.md) |
+| **M2** TMS client: retries and backoff, rate limit, pagination, idempotent writes | [app/tms.py](app/tms.py), [app/writeback.py](app/writeback.py), [tests/test_tms_client.py](tests/test_tms_client.py), [tests/test_writeback.py](tests/test_writeback.py) |
+| **M3** Conversation agent: right flow per reason, customer's language, structured outcome, confirm-back, one reminder, polite close | [app/agent.py](app/agent.py), [app/nlu.py](app/nlu.py), [app/address.py](app/address.py), [app/dates.py](app/dates.py), [app/templates.py](app/templates.py), [tests/test_agent.py](tests/test_agent.py) |
+| **M4** Write-back and per-shipment timeline | [app/writeback.py](app/writeback.py), [app/timeline.py](app/timeline.py). Timeline shown in the console |
+| **M5** Ops console: live list with filters, conversation view, human takeover, metrics | [app/static/console.html](app/static/console.html), `/api/ops/*` in [app/main.py](app/main.py) |
+| **M6** Safety: PII masked in prompts and logs, no promises, STOP opt-out | [app/pii.py](app/pii.py), [app/safety.py](app/safety.py), [tests/test_safety_pii.py](tests/test_safety_pii.py) |
+| **G1** Eval harness with outcome accuracy and ₹ per rescue | [scripts/eval_harness.py](scripts/eval_harness.py) |
+| **G2** Per-brand config: tone, allowed actions, languages, quiet hours | [config/brands.yaml](config/brands.yaml) |
+| **Bonus** Pincode serviceability check | Checked against `GET /v1/pincodes/{pin}` **before** confirming an address |
+| **Bonus** Replies in Tamil and Hindi script | Every template exists in Tamil script and Devanagari, and the bot mirrors the script the customer writes in |
+
+## How it works
+
+```
+TMS NDR feed (poll; webhook as a hint) ─► agent.handle_message() ◄─ web chat · eval hooks · ops console
+        ▲                                   │ rules NLU (4 languages) → optional masked LLM classify
+        │ Idempotency-Key + read-back       │ validate (date window, Sunday, pincode, brand rules)
+        └──────── outbox ◄── "yes" ◄────────┘ confirm-then-write → templated reply → safety filter
+```
+
+1. **Rules first.** Language, intent, dates ("kal", "parso", "நாளை மறுநாள்", "परसों", "next Monday") and addresses are parsed deterministically. The LLM is an optional fallback that only *classifies* masked text into a fixed set of intents. It never writes replies and never sees an address.
+2. **Confirm, then write.** Nothing reaches the TMS without a read-back ("Re-delivery on Tue, 22 Dec, evening (4–8 PM). Shall I book it?") and an explicit yes.
+3. **Idempotent write-back.**
+   - An outbox row is committed before the call.
+   - A re-attempt uses one `Idempotency-Key` per NDR, deliberately ignoring the date, so a second re-attempt is impossible.
+   - Retries reuse the same key.
+   - When the response is lost, we read the shipment back to verify.
+   - A write we still can't confirm stays pending and the worker retries it.
+4. **Per-key token bucket** at 25/min (the TMS allows 30). Each eval `tms_api_key` gets its own bucket, and the poller only spends tokens when live chats have headroom.
+
+The design reasoning is in [docs/decisions.md](docs/decisions.md) and the architecture in [docs/architecture.md](docs/architecture.md).
+
+## Eval hooks (enabled with `ENABLE_EVAL_HOOKS=true`)
+
+```bash
+curl -X POST $APP/api/eval/conversations -H 'content-type: application/json' \
+     -d '{"awb":"DLV...","tms_api_key":"tms_..."}'
+# -> {"conversation_id":"...","messages":[{"text":"Hi Asha! This is Dellivery about your Plum order ..."}]}
+
+curl -X POST $APP/api/eval/conversations/<id>/messages -H 'content-type: application/json' -d '{"text":"Kal shaam ko bhej do"}'
+# -> {"messages":[{"text":"Confirm kar dein: dobara delivery Tuesday, 22 Dec, shaam (4–8 baje). Book kar doon? ..."}]}
+```
+
+Both hooks are synchronous. The reply returns only after any TMS write-back has finished. Extra endpoints for debugging:
+- `GET /api/eval/conversations/{id}` shows the conversation state.
+- `POST /api/eval/conversations/{id}/advance {"minutes": 45}` simulates silence, which triggers the reminder and then the hand-off.
+
+## Run locally
+
+```bash
+python -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
+export TMS_API_KEY=$(curl -s -X POST https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants \
+        -H 'content-type: application/json' -d '{"name":"me"}' | python -c 'import sys,json;print(json.load(sys.stdin)["api_key"])')
+uvicorn app.main:app --reload          # SQLite by default; open http://localhost:8000/console
+```
+
+In the console, **+ Test NDR** creates a fresh NDR in the sandbox and opens the customer's chat in a new tab, so you can play the customer.
+
+```bash
+python -m pytest -q                             # 67 tests
+python scripts/eval_harness.py [--chaos]         # 300 sample conversations
+python scripts/live_smoke.py --app http://localhost:8000   # against the real TMS sandbox
+```
+
+## Deploy (free)
+
+**Stack:** Render (free Docker web service) and Neon Postgres (free tier). No card is needed, and the LLM is optional (Groq or Gemini free tiers).
+
+1. Create a Postgres database on [neon.tech](https://neon.tech) and copy its connection string.
+2. Push this repo to GitHub. On [render.com](https://render.com), choose **New → Blueprint**, pick the repo, and fill the values [render.yaml](render.yaml) asks for (`DATABASE_URL`, `TMS_API_KEY`, `OPS_PASSWORD`). After the first deploy, set `PUBLIC_URL` to the `onrender.com` URL.
+3. Keep it warm: free instances sleep after about 15 idle minutes. Set the GitHub repository variable `APP_URL` so [keepalive.yml](.github/workflows/keepalive.yml) pings `/health`, and add a free UptimeRobot monitor every 5 min as a backup.
+
+Hugging Face Docker Spaces also work where available (`scripts/deploy_hf.sh`).
+
+## Repository layout
+
+```
+app/        agent.py (state machine) · nlu.py · address.py · dates.py · templates.py · safety.py · pii.py
+            tms.py (client) · writeback.py (outbox) · ingest.py (poller/webhook/jobs) · main.py (API) · static/ (UI)
+config/     brands.yaml
+docs/       discovery.md · architecture.md · decisions.md · eval_results.md
+scripts/    eval_harness.py · live_smoke.py · deploy_hf.sh
+tests/      67 tests: TMS client, idempotency under chaos, adversarial conversations, PII and safety, API
+```

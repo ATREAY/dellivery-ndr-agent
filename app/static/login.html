@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dellivery NDR desk · Sign in</title>
+<style>
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f4f6fb;display:grid;place-items:center;height:100vh;color:#1d2433}
+  form{background:#fff;padding:32px;border-radius:14px;box-shadow:0 6px 30px rgba(20,30,60,.08);width:320px}
+  h1{font-size:20px;margin:0 0 4px} p{color:#667085;font-size:13px;margin:0 0 20px}
+  label{font-size:13px;font-weight:600;display:block;margin:12px 0 6px}
+  input{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #d0d5dd;border-radius:8px;font-size:14px}
+  button{margin-top:20px;width:100%;padding:11px;border:0;border-radius:8px;background:#2453e6;color:#fff;font-weight:600;font-size:14px;cursor:pointer}
+  .err{color:#c0362c;font-size:13px;margin-top:10px;min-height:16px}
+</style>
+</head>
+<body>
+<form id="f">
+  <h1>Dellivery NDR desk</h1>
+  <p>Sign in to see and take over customer conversations.</p>
+  <label for="u">Username</label><input id="u" autocomplete="username" required>
+  <label for="p">Password</label><input id="p" type="password" autocomplete="current-password" required>
+  <button type="submit">Sign in</button>
+  <div class="err" id="e"></div>
+</form>
+<script>
+document.getElementById('f').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const r = await fetch('/api/login', {method:'POST', headers:{'content-type':'application/json'},
+    body: JSON.stringify({username: u.value, password: p.value})});
+  if (r.ok) location.href = '/console'; else e.textContent = 'Wrong username or password';
+};
+</script>
+</body>
+</html>

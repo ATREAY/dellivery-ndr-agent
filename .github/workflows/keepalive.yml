@@ -1,0 +1,12 @@
+# Free hosts can sleep when idle; the judges' tests must never hit a cold start.
+# Set the repository variable APP_URL to your deployment URL. (UptimeRobot every 5 min also works.)
+name: keepalive
+on:
+  schedule: [{cron: "*/10 * * * *"}]
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    if: ${{ vars.APP_URL != '' }}
+    steps:
+      - run: curl -fsS --retry 3 --max-time 60 "${{ vars.APP_URL }}/health"
