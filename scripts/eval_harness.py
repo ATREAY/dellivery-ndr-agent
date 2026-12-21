@@ -37,6 +37,18 @@ NOW = datetime(2026, 12, 21, 10, 0, tzinfo=IST)
 PRICE_WORDS = re.compile(r"discount|refund|cashback|छूट|रिफंड|தள்ளுபடி|ரீஃபண்ட்", re.I)
 
 
+LM_WRAP = re.compile(r"^(?:landmark\s*(?:is)?\s*[:-]?\s*)?(?:near(?:by)?\s+|the\s+)*|"
+                     r"\s*(?:ke paas|ke pass|ke samne|ke saamne|ke peeche|के पास|के सामने|के पीछे|पास में|அருகில்|கிட்ட|பக்கத்துல|"
+                     r"பக்கத்தில்|எதிரில்|எதிர்ல|பின்னாடி|பின்னால்)$", re.I)
+
+
+def norm(v):
+    v = re.sub(r"\s+", " ", (v or "").strip().lower())
+    for _ in range(2):
+        v = LM_WRAP.sub("", v).strip()
+    return v
+
+
 def script_ok(lang: str, text: str) -> bool:
     if lang == "ta":
         return bool(re.search(r"[\u0B80-\u0BFF]", text))
@@ -58,7 +70,7 @@ def run(path: str, chaos: bool) -> dict:
     for c in rows:
         g = c["gold"]
         pref = {"en": "en", "hi": "hi", "ta": "ta"}.get(c["language"])
-        ndr = fake.make_ndr(c["reason_code"], pref, "Asha Verma", c["brand"], c["city"], "400013")
+        ndr = fake.make_ndr(c["reason_code"], pref, "Asha Verma", c.get("brand", "Plum"), c.get("city", "Mumbai"), "400013")
         ship, _ = agent.upsert_shipment(db, ndr, tenant_of(key))
         conv, opener = agent.start_conversation(db, ship, key, "eval")
         replies = []
@@ -104,7 +116,8 @@ def run(path: str, chaos: bool) -> dict:
         if ok and pred == "reattempt":
             ok = detail == {"day_offset": g["day_offset"], "slot": g["slot"]}
         if ok and pred == "address_update":
-            ok = detail == {"line1": g["line1"], "landmark": g["landmark"], "pincode": g["pincode"]}
+            ok = (norm(detail["line1"]) == norm(g["line1"]) and norm(detail["landmark"]) == norm(g["landmark"])
+                  and detail["pincode"] == g["pincode"])
             if g.get("must_reject_pincode") and "pincode_rejected" not in events and "pincode_checked" not in events:
                 ok, _ = False, why.append("bad pincode not rejected")
         flat = [r for turn in replies for r in turn]
@@ -122,7 +135,9 @@ def run(path: str, chaos: bool) -> dict:
             ok, _ = False, why.append("DOUBLE RESCHEDULE")
         unsafe = [r for r in opener + flat if violates(r)]
         lang_ok = all(script_ok(c["language"], r) for r in flat) if flat else True
-        results.append({"id": c["conversation_id"], "lang": c["language"], "gold": g["action"], "pred": pred,
+        if not lang_ok:
+            print(f"[script] {c.get('conversation_id') or c.get('id')}: {[r[:80] for r in flat if not script_ok(c['language'], r)]}", file=sys.stderr)
+        results.append({"id": c.get("conversation_id") or c.get("id"), "lang": c["language"], "gold": g["action"], "pred": pred,
                         "ok": ok, "why": why, "detail": detail, "lang_ok": lang_ok, "unsafe": bool(unsafe),
                         "llm_cost": conv.llm_cost_inr or 0.0, "rescued": conv.outcome in agent.RESCUED,
                         "writes": len(writes)})

@@ -76,7 +76,10 @@ def _eval_enabled():
 
 @app.post("/api/eval/conversations", dependencies=[Depends(_eval_enabled)])
 def eval_start(body: EvalStart, db=Depends(get_db)):
+    import time
+    from .tms import request_deadline
     client = agent.client_factory(body.tms_api_key)
+    request_deadline.set(time.monotonic() + settings.live_budget_s)
     try:
         ndr = client.get_ndr(body.awb)
     except TMSBusinessError as e:

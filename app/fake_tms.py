@@ -22,6 +22,7 @@ class FakeTMS:
     def __init__(self, fail_rate=0.0, lost_rate=0.0, rate_limit=None, seed=7, today=None):
         self.fail_rate, self.lost_rate, self.rate_limit = fail_rate, lost_rate, rate_limit
         self.rng = random.Random(seed)
+        self.retry_after = 1
         self.today = today  # date override (IST)
         self.ndrs: dict[str, dict] = {}
         self.ships: dict[str, dict] = {}
@@ -84,7 +85,7 @@ class FakeTMS:
             w = [t for t in self.window[key] if now - t < 60]
             if len(w) >= self.rate_limit:
                 self.window[key] = w
-                return httpx.Response(429, json={"error": {"code": "RATE_LIMITED"}}, headers={"Retry-After": "1"})
+                return httpx.Response(429, json={"error": {"code": "RATE_LIMITED"}}, headers={"Retry-After": str(self.retry_after)})
             w.append(now)
             self.window[key] = w
         if self.rng.random() < self.fail_rate:

@@ -18,6 +18,8 @@ class Settings:
         self.tms_rate_per_min = float(os.getenv("TMS_RATE_PER_MIN", "25"))  # TMS allows 30; keep headroom
         self.tms_max_retries = int(os.getenv("TMS_MAX_RETRIES", "4"))
         self.tms_timeout_s = float(os.getenv("TMS_TIMEOUT_S", "8"))
+        # Max seconds a live customer reply / eval hook may spend on TMS calls before deferring to the outbox
+        self.live_budget_s = float(os.getenv("LIVE_BUDGET_S", "20"))
 
         self.enable_eval_hooks = _bool("ENABLE_EVAL_HOOKS", True)
         self.enable_poller = _bool("ENABLE_POLLER", False)

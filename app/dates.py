@@ -13,12 +13,22 @@ def now_ist() -> datetime:
 
 
 # Order matters: longer phrases first ("day after tomorrow" before "tomorrow").
+NUM_WORDS = {"one": 1, "two": 2, "three": 3, "ek": 1, "do": 2, "teen": 3, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5,
+             "एक": 1, "दो": 2, "तीन": 3, "ஒரு": 1, "ஒண்ணு": 1, "இரண்டு": 2, "ரெண்டு": 2, "மூன்று": 3, "மூணு": 3}
+# "in 3 days", "after 2 days", "2 days later", "3 din baad", "do din mein", "3 நாட்களில்", "3 दिन बाद"
+N_DAYS_RE = re.compile(
+    r"\b(?:in|after)\s+(one|two|three|[1-5])\s+days?\b|\b(one|two|three|[1-5])\s+days?\s+(?:later|after|from now)\b|"
+    r"\b(ek|do|teen|[1-5])\s+din\s+(?:baad|ke baad|mein|me)\b|([1-5]|एक|दो|तीन)\s*दिन\s*(?:बाद|में|के बाद)|"
+    r"([1-5]|ஒரு|இரண்டு|ரெண்டு|மூன்று|மூணு)\s*(?:நாள்|நாட்கள்|நாள)\S*\s*(?:கழித்து|கழிச்சு|பிறகு|அப்புறம்)",
+    re.I)
+
 DAY_WORDS: list[tuple[str, int]] = [
-    (r"day after tomorrow|day after tmrw|overmorrow", 2),
+    (r"parso ke baad|parson ke baad|uske agle din|teesre din|tisre din|नरसों|तीसरे दिन", 3),
+    (r"day after tomorrow|day after tmrw|day after tom|overmorrow", 2),
     (r"\bparso\b|\bparson\b|\bparsoon\b|\bparsu\b", 2),
     (r"परसों|परसो", 2),
-    (r"நாளை\s*மறுநாள்|நாளைமறுநாள்|மறுநாள்", 2),
-    (r"\btomorrow\b|\btmrw\b|\btmr\b|\btomoro\b|\btommorow\b|\btomorow\b", 1),
+    (r"நாளை\s*மறுநாள்|நாளைமறுநாள்|மறுநாள்|நாளன்னைக்கு|நாளன்னிக்கு", 2),
+    (r"\btomorrow\b|\btmrw\b|\btmr\b|\btomoro\b|\btommorow\b|\btomorow\b|\btmro\b|\btommrow\b|\btomm\b", 1),
     (r"\bkal\b|\bkall\b", 1),
     (r"कल", 1),
     (r"நாளை", 1),
@@ -41,9 +51,11 @@ MONTHS = {m: i for i, m in enumerate(
     ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], start=1)}
 
 SLOT_WORDS: list[tuple[str, str]] = [
-    (r"\bmorning\b|\bsubah\b|\bsubha\b|\bsuba\b|सुबह|காலை|\bmrng\b", "morning"),
+    (r"\bmorning\b|\bmorn\b|\bsubah\b|\bsubha\b|\bsuba\b|सुबह|காலை|\bmrng\b|\bmorng\b|"
+     r"\b(?:before|b4|till|by)\s*(?:12|11|10|noon)\b", "morning"),
     (r"\bafternoon\b|\bnoon\b|\blunch\b|\bdopahar\b|\bdopehar\b|\bdophar\b|\bdupahar\b|दोपहर|மதியம்|மத்தியானம்", "afternoon"),
-    (r"\bevening\b|\beve\b|\bnight\b|\bshaam\b|\bsham\b|\bshyam\b|शाम|மாலை|சாயங்காலம்|இரவு", "evening"),
+    (r"\bevening\b|\beve\b|\bnight\b|\bshaam\b|\bsham\b|\bshyam\b|शाम|மாலை|சாயங்காலம்|இரவு|"
+     r"\bevng\b|\bevnng\b|\beveng\b|\bevning\b|\bafter office\b", "evening"),
 ]
 
 
@@ -53,7 +65,8 @@ def parse_day(text: str, today: date) -> date | None:
     m = re.search(r"\b(20\d\d)-(\d{1,2})-(\d{1,2})\b", t)
     if m:
         return _safe_date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-    m = re.search(r"\b(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?\b", t)
+    m = re.search(r"\b(\d{1,2})[/.](\d{1,2})(?:[/.-](\d{2,4}))?\b", t) or \
+        re.search(r"\b(\d{1,2})-(\d{1,2})-(\d{2,4})\b", t)
     if m and not re.search(r"\d{5,}", m.group(0)):
         y = int(m.group(3)) if m.group(3) else today.year
         y = y + 2000 if y < 100 else y
@@ -79,6 +92,10 @@ def parse_day(text: str, today: date) -> date | None:
             nm = today.month % 12 + 1
             d = _safe_date(today.year + (1 if nm == 1 else 0), nm, day)
         return d
+    m = N_DAYS_RE.search(t)
+    if m:
+        word = next(g for g in m.groups() if g)
+        return today + timedelta(days=NUM_WORDS[word.lower()])
     for pat, off in DAY_WORDS:
         if re.search(pat, t):
             return today + timedelta(days=off)
@@ -96,11 +113,14 @@ def parse_slot(text: str) -> str | None:
     for pat, slot in SLOT_WORDS:
         if re.search(pat, t):
             return slot
-    # clock times: "10 am", "5pm", "5 baje", "after 6"
-    m = re.search(r"\b(\d{1,2})(?::\d{2})?\s*(am|pm|baje|बजे|மணி)\b", t)
+    # clock times: "10 am", "5pm", "5 baje", "after 6", "9-11"
+    m = re.search(r"\b(\d{1,2})(?::\d{2})?\s*(am|pm|baje|bje|बजे|மணி)(?![a-z])", t) or \
+        re.search(r"\b(?:after|baad|aftr)\s+(\d{1,2})\b()", t) or re.search(r"\b(\d{1,2})\s*(?:-|–|to)\s*\d{1,2}\b()", t)
     if m:
         h = int(m.group(1))
         ampm = m.group(2)
+        if not ampm and 1 <= h <= 7:
+            ampm = "pm"
         if ampm == "pm" and h < 12:
             h += 12
         if ampm in ("baje", "बजे", "மணி") and 1 <= h <= 7:

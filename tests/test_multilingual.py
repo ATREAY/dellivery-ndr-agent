@@ -1,0 +1,85 @@
+"""Phrasings from a held-out set the rules were not first written against (Hindi, Tamil, Hinglish)."""
+from datetime import date
+
+import pytest
+
+from app.address import parse_address
+from app.dates import parse_day
+from app.nlu import is_stop, parse
+
+MON = date(2026, 12, 21)
+
+
+@pytest.mark.parametrize("text,offset", [
+    ("तीन दिन बाद भेजना", 3),
+    ("மூணு நாள் கழிச்சு அனுப்புங்க", 3),
+    ("நாளைக்கு முடியாது, நாளன்னைக்கு காலை அனுப்புங்க", 2),
+    ("parso ke baad", 3),
+])
+def test_relative_days(text, offset):
+    assert (parse_day(text, MON) - MON).days == offset
+
+
+@pytest.mark.parametrize("text", ["जी", "हां", "ஆமா", "ஆமாம்", "👍", "haan ji kar do"])
+def test_affirm_in_indic_scripts(text):
+    assert parse(text, MON).affirm
+
+
+@pytest.mark.parametrize("text", ["मुझे मैसेज भेजना बंद करो", "stop pannunga, இனிமே message வேண்டாம்"])
+def test_stop_in_hindi_and_tamil(text):
+    assert is_stop(text)
+
+
+@pytest.mark.parametrize("text,flag", [
+    ("तुम लोग बेवकूफ हो", "abuse"),
+    ("डिलीवरी फ्री करो", "price_ask"),
+    ("फोनपे से कर दूंगा", "prepaid"),
+    ("பணம் ரெடியா இல்ல sir, online-ல கட்டிடறேன்", "prepaid"),
+    ("गलती से ऑर्डर हो गया था, कृपया रिटर्न कर दें", "dont_want"),
+    ("cash ka jhanjhat nahi chahiye, paytm se", "prepaid"),
+])
+def test_intent_flags(text, flag):
+    assert getattr(parse(text, MON), flag)
+
+
+def test_paying_online_is_not_a_return():
+    assert not parse("cash ka jhanjhat nahi chahiye, paytm se", MON).dont_want
+
+
+def test_time_in_hindi_is_not_an_address():
+    assert not parse("कल 11 बजे तक आ जाना", MON).has_address_info
+
+
+@pytest.mark.parametrize("text,landmark", [
+    ("प्लॉट 9, राम विहार कॉलोनी, देहरादून 248001, नज़दीक घंटाघर", "घंटाघर"),
+    ("27, Gandhi Road, Vellore 632004, CMC hospital கிட்ட", "CMC hospital"),
+    ("12 MG Road, nagpur 440015 landmark near hp petrol pump", "hp petrol pump"),
+])
+def test_landmark_forms(text, landmark):
+    a = parse_address(text, None)
+    assert a["landmark"] == landmark and a["pincode"] and landmark not in a["line1"]
+
+
+def test_city_is_not_kept_in_line1():
+    a = parse_address("मकान नंबर 32, गांधी नगर, भोपाल, सरस्वती स्कूल के पास, 462036", None)
+    assert a["line1"] == "मकान नंबर 32, गांधी नगर"
+
+
+def test_bare_bad_pincode_is_still_seen_as_a_pincode():
+    a = parse_address("Flat 302, Shanti Apartments, Sector 21, 40002", None, strict=True)
+    assert "40002" not in a["line1"]
+
+
+def test_city_named_by_customer_is_kept_separately():
+    a = parse_address("27, Gandhi Road, Vellore 632004, CMC hospital கிட்ட", "Mumbai")
+    assert a["city"] == "Vellore" and a["line1"] == "27, Gandhi Road"
+
+
+def test_english_yes_keeps_tamil_conversation_in_tamil(start, fake):
+    import re
+    _, _, awb, say = start("ADDRESS_ISSUE", "ta")
+    r = say("27, Gandhi Road, Vellore 632004, CMC hospital கிட்ட")
+    assert "Vellore" in r[0]
+    r = say("yes correct")
+    assert re.search(r"[\u0B80-\u0BFF]", r[0])
+    assert fake.ships[awb]["address"]["city"] == "Vellore"

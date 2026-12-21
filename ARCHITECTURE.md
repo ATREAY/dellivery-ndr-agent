@@ -54,4 +54,20 @@
 | `opt_outs` | STOP list (per shipment by default, per phone configurable) |
 
 ## Deployment
-One Docker container (single uvicorn worker, because locks are in-process) and one Postgres. Hosted on Hugging Face Spaces (Docker, free) with Neon Postgres (free). Every component is open source or free tier, and the LLM is optional.
+One Docker container (single uvicorn worker, because locks are in-process) and one Postgres. Hosted on Render (free Docker web service, Singapore) with Neon Postgres (free, Singapore). A GitHub Actions cron and an UptimeRobot monitor ping `/health` so the free instance does not sleep. Every component is open source or free tier, and the LLM is optional.
+
+## Trade-offs
+Short version below; the full reasoning is in [docs/decisions.md](docs/decisions.md).
+
+| Decision | Chosen | Alternative | Why |
+|---|---|---|---|
+| Understanding messages | Rules first (regex + templates per language), LLM only as a masked fallback classifier | LLM reads and writes every turn | Deterministic, free, testable; the kick-off call asked for no customer phone numbers going to AI services. Cost: new phrasings need new rules, measured with a blind held-out set |
+| Writing replies | Fixed templates in 4 languages | LLM-generated text | A template cannot promise a refund or leak PII; the safety filter is a second check |
+| Before any TMS write | Read back the exact change and wait for an explicit yes | Write as soon as intent is clear | A wrong reschedule costs a failed attempt and a customer call; one extra message is cheap |
+| Idempotency | Outbox row + `Idempotency-Key`; one key per NDR for re-attempts; read the shipment back after a lost response | Retry blindly | The sandbox double-books without a key and sometimes loses the response to a write that succeeded |
+| Rate limit | Token bucket per API key at 25/min (5 under the TMS's 30), poller only uses spare tokens | Global limiter | Each eval request may bring its own key; customer replies must not wait behind polling |
+| Slow TMS during a live reply | 20 s budget per request; after that the write stays in the outbox and the customer is told it is in progress | Wait for Retry-After (up to ~51 s) | The eval hooks are synchronous and a client would time out |
+| Ingestion | Poll every 2 min + webhook as a hint, dedupe by `ndr_id` | Webhook only | Webhooks can be missed; polling is the source of truth |
+| Process model | One process, one worker, in-process locks and threads | Queue + workers (Celery/Redis) | Fewer moving parts on a free host; the load is a few hundred NDRs a day. Scaling out would need DB row locks instead of thread locks |
+| STOP scope | Per shipment by default, per phone configurable | Always per phone | Every sandbox NDR shares one phone number; per phone is the likely production choice, left as an open question for Legal |
+| Storage | Postgres (Neon), SQLite locally | SQLite in production | Free hosts have ephemeral disks |

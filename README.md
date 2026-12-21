@@ -52,7 +52,7 @@ TMS NDR feed (poll; webhook as a hint) ─► agent.handle_message() ◄─ web 
    - A write we still can't confirm stays pending and the worker retries it.
 4. **Per-key token bucket** at 25/min (the TMS allows 30). Each eval `tms_api_key` gets its own bucket, and the poller only spends tokens when live chats have headroom.
 
-The design reasoning is in [docs/decisions.md](docs/decisions.md) and the architecture in [docs/architecture.md](docs/architecture.md).
+The design reasoning is in [docs/decisions.md](docs/decisions.md) and the architecture in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Eval hooks (enabled with `ENABLE_EVAL_HOOKS=true`)
 
@@ -68,6 +68,49 @@ curl -X POST $APP/api/eval/conversations/<id>/messages -H 'content-type: applica
 Both hooks are synchronous. The reply returns only after any TMS write-back has finished. Extra endpoints for debugging:
 - `GET /api/eval/conversations/{id}` shows the conversation state.
 - `POST /api/eval/conversations/{id}/advance {"minutes": 45}` simulates silence, which triggers the reminder and then the hand-off.
+
+## Feature status
+
+| Feature | Status | Notes |
+|---|---|---|
+| Eval hooks `POST /api/eval/conversations`, `/{id}/messages` | ✅ Live | Synchronous; reply returns after the TMS write-back. Each call may bring its own `tms_api_key` |
+| NDR ingestion | ✅ Live | Poller every 2 min (paginated, low priority on the rate limit) + webhook as a hint; dedupe by `ndr_id` |
+| Agent flows for all 5 failure reasons | ✅ Live | Re-attempt, address change, prepaid switch, confirmed return, opt-out, polite close |
+| English, Hinglish, Hindi (Devanagari), Tamil | ✅ Live | Replies in the script the customer writes in |
+| Idempotent write-back + lost-response check | ✅ Live | Outbox + `Idempotency-Key` + read-back; tested with 30% 500s and 20% lost responses |
+| Per-shipment timeline | ✅ Live | In the console's conversation view |
+| Ops console: filters, transcript, takeover, metrics, TMS health | ✅ Live | `/console`, login below |
+| One reminder, then hand to ops | ✅ Live | Background job; `/api/eval/conversations/{id}/advance` fast-forwards time for testing |
+| PII masking, no-promise filter, STOP opt-out | ✅ Live | |
+| Per-brand config (tone, allowed actions, quiet hours) | ✅ Live | [config/brands.yaml](config/brands.yaml) |
+| Bonus: pincode serviceability check | ✅ Live | Checked with the TMS before the address is confirmed |
+| Bonus: Tamil and Hindi script replies | ✅ Live | |
+| LLM fallback for unrecognised messages | ⚙️ Optional, off in production | Any OpenAI-compatible endpoint (e.g. Gemini Flash free tier) via `LLM_*` env vars; sees masked text only |
+| Bonus: voice call | ❌ Not built | Out of scope for the week; see [docs/discovery.md](docs/discovery.md) |
+| Real WhatsApp channel | ❌ Not built | The web chat at `/chat/{token}` stands in for it; a WhatsApp adapter would call the same `handle_message` |
+
+## Test logins
+
+| What | Where | Login |
+|---|---|---|
+| Ops console | https://dellivery-ndr-agent.onrender.com/console | user `ops`, password `dellivery-demo` |
+| Customer chat | Console → **+ Test NDR** opens a chat link | none (the link carries a random token) |
+| TMS sandbox key | Create your own: `curl -X POST https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants -H 'content-type: application/json' -d '{"name":"me"}'` | |
+
+## AI usage log
+
+I used AI coding assistants throughout, as the challenge allows. What they did, and what I did:
+
+| Stage | AI assistant used for | My part |
+|---|---|---|
+| Reading the pack | Summarising the brief, transcript and TMS docs; listing the buried constraints | Chose scope and non-scope; decided the open questions for the client |
+| Sandbox exploration | Writing probe scripts for rate limits, 500s, pagination and idempotency | Read the results; caught that writes without a key double-book and that a re-attempt is accepted after a return |
+| Design | Drafting options for idempotency, rate limiting and the state machine | Picked rules-first over an LLM-led agent, confirm-then-write, per-shipment STOP, one process |
+| Code | Generating most of the code and tests from my design, then fixing failures | Reviewed every module; I can explain each part (see [docs/decisions.md](docs/decisions.md)) |
+| Evaluation | Writing the eval harness; generating a blind held-out set of new phrasings | Used the misses to decide which rules to widen and that the LLM fallback can stay off |
+| Deployment | Writing the Dockerfile, Render blueprint and CI | Set up Neon, Render and GitHub; ran the live checks |
+
+The product itself uses no paid AI: replies come from templates, and the optional LLM fallback is off in production.
 
 ## Run locally
 
@@ -102,7 +145,7 @@ Hugging Face Docker Spaces also work where available (`scripts/deploy_hf.sh`).
 app/        agent.py (state machine) · nlu.py · address.py · dates.py · templates.py · safety.py · pii.py
             tms.py (client) · writeback.py (outbox) · ingest.py (poller/webhook/jobs) · main.py (API) · static/ (UI)
 config/     brands.yaml
-docs/       discovery.md · architecture.md · decisions.md · eval_results.md
+docs/       discovery.md · decisions.md · eval_results.md   (ARCHITECTURE.md is at the root)
 scripts/    eval_harness.py · live_smoke.py · deploy_hf.sh
 tests/      67 tests: TMS client, idempotency under chaos, adversarial conversations, PII and safety, API
 ```

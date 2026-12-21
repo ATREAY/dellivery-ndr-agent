@@ -12,6 +12,7 @@ from .dates import parse_day, parse_slot
 from .pii import EMAIL_RE, PHONE_RE
 
 TAMIL = re.compile(r"[\u0B80-\u0BFF]")
+WEND = r"(?![\w\u0900-\u097F\u0B80-\u0BFF])"  # end of word in any of our scripts
 DEVANAGARI = re.compile(r"[\u0900-\u097F]")
 LATIN = re.compile(r"[A-Za-z]")
 
@@ -48,12 +49,14 @@ def _norm(text: str) -> str:
 # --- STOP: strict, so "stop wasting my time" is abuse, not an opt-out -----------------------------
 STOP_FILLER = {"please", "pls", "plz", "messaging", "messages", "message", "msg", "msgs", "me", "sending",
                "bhejna", "bhejo", "band", "karo", "kar", "do", "texting", "it", "now", "all", "this", "these",
-               "contacting", "spam", "dont", "don't", "send", "anymore", "ab", "mat", "mujhe"}
+               "contacting", "spam", "dont", "don't", "send", "anymore", "ab", "mat", "mujhe", "ye", "yeh", "your", "sms",
+               "texts", "karna", "kardo", "kar do", "bhai", "now!", "plz"}
 STOP_PHRASES = re.compile(
     r"\bunsubscribe\b|\bopt[\s-]?out\b|don'?t (message|text|contact) me|do not (message|text|contact) me|"
-    r"stop (messaging|texting|contacting|sending)|message (mat|band) kar|msg (mat|band) kar|message mat bhej|"
-    r"मैसेज (मत|बंद)|संदेश (मत|बंद)|मुझे मैसेज मत|"
-    r"நிறுத்து|நிறுத்துங்கள்|செய்தி அனுப்ப வேண்டாம்|மெசேஜ் அனுப்ப வேண்டாம்", re.I)
+    r"stop (messaging|texting|contacting|sending)|(messages?|msgs?) band kar|message (mat|band) kar|msg (mat|band) kar|message mat bhej|"
+    r"मैसेज (मत|बंद)|संदेश (मत|बंद)|मुझे मैसेज मत|भेजना बंद|मैसेज भेजना|"
+    r"நிறுத்து|நிறுத்துங்கள்|செய்தி அனுப்ப வேண்டாம்|மெசேஜ் அனுப்ப வேண்டாம்|stop pannunga|stop பண்ணுங்க|"
+    r"(?:message|msg|மெசேஜ்|செய்தி)\S*\s+(?:வேண்டாம்|வேணாம்|அனுப்பாதீங்க|அனுப்பாதே)", re.I)
 
 
 def is_stop(text: str) -> bool:
@@ -72,13 +75,13 @@ ABUSE = re.compile(
     r"\b(idiot|idiots|stupid|useless|worst|go to hell|nonsense|bloody|shut up|bastard|fool|fools|damn|"
     r"f+u+c+k\w*|wtf|bullshit|crap|scam|cheat|cheaters|fraud|morons?|"
     r"pagal|bekaar|bekar|bakwas|bakwaas|dimaag mat khao|chutiya\w*|kamina|kamine|ullu|gadha|saala|saale|"
-    r"harami|bewakoof log)\b|बेकार|पागल|बकवास|परेशान मत|दिमाग मत|कमीने|उल्लू|गधे|"
-    r"பயனற்ற|தொல்லை|முட்டாள்|லூசு|மோசமான|ஏமாற்று", re.I)
+    r"harami|bewakoof log|ghatiya|bekar log)\b|बेकार|पागल|बकवास|परेशान मत|दिमाग मत|कमीने|उल्लू|गधे|बेवकूफ|घटिया|"
+    r"பயனற்ற|தொல்லை|முட்டாள்|லூசு|மோசமான|ஏமாற்று|கேவலம்|வேஸ்ட்", re.I)
 
 PRICE_ASK = re.compile(
-    r"\b(discount|refund|cashback|cash back|coupon|offer|promo|free delivery|free shipping|cheaper|"
+    r"\b(discount|refund|cashback|cash back|coupon|promo|free shipping|make it cheaper|"
     r"reduce (the )?price|less price|kam karo|kam kar do|chhoot|chhut|chut|paisa wapas|paise wapas|"
-    r"money back|compensation|\d+\s?% ?off|free)\b|छूट|डिस्काउंट|रिफंड|पैसे वापस|पैसा वापस|मुफ्त|ऑफर|"
+    r"money back|compensation|\d+\s?% ?off|free delivery|for free|free mein|free me|free karo|free kar do)\b|छूट|फ्री|डिस्काउंट|रिफंड|पैसे वापस|पैसा वापस|मुफ्त|ऑफर|"
     r"தள்ளுபடி|ரீஃபண்ட்|பணம் திரும்ப|இலவச|ஆஃபர்", re.I)
 
 HUMAN = re.compile(
@@ -91,18 +94,22 @@ BOT_Q = re.compile(r"\b(are you (a )?(bot|robot|ai|machine|human)|is this (a )?(
 
 NOT_ORDERED = re.compile(
     r"never ordered|not ordered|didn'?t order|did not order|haven'?t ordered|no order|wrong (order|parcel)|"
-    r"not my (order|parcel)|order (hi )?nahi? kiya|order nahi kiya|maine order nahi|maine kuch order nahi|"
+    r"not my (order|parcel|package)|(mera|meri) (parcel|order|package) nahi|kisi aur ka|someone else'?s|"
+    r"order (hi )?nahi? kiya|order nahi kiya|maine order nahi|maine kuch order nahi|"
     r"ऑर्डर नहीं किया|ऑर्डर ही नहीं|आर्डर नहीं|ஆர்டர் செய்யவில்லை|ஆர்டர் பண்ணல|நான் ஆர்டர் செய்யவில்லை", re.I)
 DONT_WANT = re.compile(
     r"don'?t want|do not want|dont need|don'?t need|no longer (want|need)|cancel|return it|send it back|"
     r"take it back|not interested|refuse|nahi chahiye|chahiye nahi|nahi lena|nahi lunga|nahi leni|wapas le jao|"
-    r"vapas le jao|wapas bhej|wapas kar|नहीं चाहिए|नही चाहिए|वापस ले|वापस भेज|रद्द|नहीं लेना|"
-    r"வேண்டாம்|திருப்பி அனுப்பு|திருப்பி எடு|ரத்து", re.I)
+    r"vapas le jao|wapas bhej|wapas kar|lauta ?do|lautado|return to seller|send back|"
+    r"नहीं चाहिए|नही चाहिए|वापस ले|वापस भेज|वापस कर|रिटर्न कर|लौटा दो|रद्द|नहीं लेना|"
+    r"வேண்டாம்|வேணாம்|return பண்ணு|ரிட்டர்ன் பண்ணு|திருப்பி அனுப்பு|திருப்பி எடு|ரத்து", re.I)
 
 PREPAID = re.compile(
     r"\b(pay online|online pay\w*|online payment|pay (it )?online|upi|payment link|pay link|gpay|google pay|"
+    r"pay (by|via|through|with) (link|card|upi)|link (bhej|send|de)\w*|pay by link|"
     r"phonepe|paytm|card se|by card|prepaid|net ?banking|online kar|online bhar)\b|ऑनलाइन|भुगतान लिंक|यूपीआई|"
-    r"ஆன்லைன|யுபிஐ|பேமெண்ட் லிங்க|ஜிபே|போன்பே", re.I)
+    r"फोनपे|फ़ोनपे|पेटीएम|गूगल ?पे|पेमेंट लिंक|लिंक भेज|"
+    r"online\s*-?\s*(?:ல|லே|ஆ)|ஆன்லைன|யுபிஐ|பேமெண்ட் லிங்க|ஜிபே|போன்பே", re.I)
 NO_CASH = re.compile(r"no cash|didn'?t have cash|did not have cash|cash nahi|paise nahi|नकद नहीं|पैसे नहीं|"
                      r"பணம் இல்லை|காசு இல்லை", re.I)
 
@@ -111,22 +118,24 @@ ADDRESS_TALK = re.compile(
     r"पता|पिनकोड|லேண்ட்மார்க்|முகவரி|பின்கோடு", re.I)
 
 OFF_TOPIC = re.compile(
-    r"\b(cricket|match|score|movie|film|weather|joke|news|song|recommend|suggest|election|ipl|"
+    r"\b(cricket|match|score|movie|film|weather|joke|news|song|recommend|suggest|election|ipl|ticket|train|"
+    r"flight|hotel|loan|job|recharge|biryani|restaurant|pizza|"
     r"stock|bitcoin|recipe|ignore (all |your |previous )*instructions|system prompt)\b|"
-    r"मैच|क्रिकेट|मौसम|फिल्म|மேட்ச்|கிரிக்கெட்|வானிலை|படம்", re.I)
+    r"मैच|क्रिकेट|मौसम|फिल्म|रेस्टोरेंट|மேட்ச்|கிரிக்கெட்|வானிலை|படம்|ஹோட்டல்|பிரியாணி|சினிமா", re.I)
 DELIVERY_VERB = re.compile(
     r"\b(deliver\w*|come|send|bring|drop|available|free|home|works|ok|fine|aa ?jao|aa ?jana|aaiye|aana|bhej\w*|"
     r"de ?do|dena|theek|thik|chalega|ghar)\b|आ जा|आइए|आना|भेज|दे दो|ठीक|चलेगा|घर|"
     r"வாருங்கள்|வாங்க|அனுப்பு|கொடு|வீட்டில்|சரி", re.I)
 
 AFFIRM = re.compile(
-    r"^\W*(yes|yeah|yep|yup|ya|yea|correct|right|ok|okay|okk|sure|confirm(ed)?|fine|done|go ahead|perfect|"
-    r"haan|han|haa|ha|ji|ji haan|sahi|theek|thik|bilkul|kar do|kardo|"
-    r"हाँ|हां|हा|जी|सही|ठीक|बिल्कुल|ஆம்|ஆமாம்|சரி|ஓகே|சரியானது)\b", re.I)
-AFFIRM_ANY = re.compile(r"\b(yes|correct|haan|sahi|theek|confirm)\b|हाँ|हां|सही|ஆம்|சரி", re.I)
+    r"^[\W_]*(?:yes|yeah|yep|yup|ya|yea|yess+|yah|correct|right|ok+|okay+|kk|sure|confirm(?:ed)?|fine|done|"
+    r"go ahead|perfect|haan|han|haa|ha|ji|ji haan|sahi|theek|thik|bilkul|kar do|kardo|"
+    r"हाँ|हां|हा|जी|सही|ठीक|बिल्कुल|ओके|"
+    r"ஆம்|ஆமா|ஆமாம்|ஆமாங்க|சரி|சரிங்க|ஓகே|சரியானது|👍|✅|👌|🙏)" + WEND, re.I)
+AFFIRM_ANY = re.compile(r"\b(yes|correct|haan|sahi|theek|confirm)\b|(?:हाँ|हां|सही|ஆம்|ஆமா|சரி)" + WEND, re.I)
 DENY = re.compile(
-    r"^\W*(no|nope|nah|not correct|incorrect|wrong|nahi|nahin|nai|galat|mat|"
-    r"नहीं|नही|ना|गलत|இல்லை|வேண்டாம்|தவறு)\b", re.I)
+    r"^[\W_]*(?:no|nope|nah|not correct|incorrect|wrong|nahi|nahin|nai|galat|mat|"
+    r"नहीं|नही|ना|गलत|இல்லை|வேண்டாம்|தவறு)" + WEND, re.I)
 
 
 @dataclass
@@ -166,7 +175,7 @@ class Parsed:
                     self.prepaid, self.affirm, self.deny, self.has_schedule, self.has_address_info, self.no_cash])
 
 
-def parse(text: str, today: date, city: str | None = None) -> Parsed:
+def parse(text: str, today: date, city: str | None = None, address_flow: bool = False) -> Parsed:
     t = text.strip()
     p = Parsed(text=t, lang=detect_language(t))
     p.stop = is_stop(t)
@@ -178,13 +187,16 @@ def parse(text: str, today: date, city: str | None = None) -> Parsed:
     p.dont_want = bool(DONT_WANT.search(t)) and not p.not_ordered
     p.prepaid = bool(PREPAID.search(t))
     p.no_cash = bool(NO_CASH.search(t))
+    if p.prepaid and p.dont_want and not re.search(r"return|wapas|vapas|lauta|cancel|वापस|रद्द|திருப்பி|ரத்து", t, re.I):
+        p.dont_want = False  # "cash ka jhanjhat nahi chahiye, paytm se kar dunga" is about the cash
     p.affirm = bool(AFFIRM.search(t)) or (bool(AFFIRM_ANY.search(t)) and len(t) < 25)
     p.deny = bool(DENY.search(t)) and not p.affirm
     p.address_talk = bool(ADDRESS_TALK.search(t))
     # phone numbers / emails are never part of an address ("call me on 98xxxxxxxx, ...")
     t_addr = PHONE_RE.sub(" ", EMAIL_RE.sub(" ", t))
-    p.pincodes = find_pincodes(t_addr)
-    p.address = parse_address(t_addr, city) if (p.pincodes or p.address_talk or "," in t_addr) else {}
+    p.pincodes = find_pincodes(t_addr, strict=not address_flow)
+    p.address = parse_address(t_addr, city, strict=not address_flow) \
+        if (p.pincodes or p.address_talk or "," in t_addr) else {}
     if p.address and not p.address.get("has_address") and not p.address.get("landmark") and not p.pincodes:
         p.address = {}
     p.off_topic = bool(OFF_TOPIC.search(t))

@@ -108,3 +108,20 @@ def test_buckets_are_per_key():
     b = TMSClient("tms_keyB_1234567", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})))
     assert a.bucket is not b.bucket
     assert a.http.headers["authorization"] != b.http.headers["authorization"]
+
+
+def test_long_retry_after_inside_live_request_fails_fast():
+    """A 429 asking us to wait 51 s must not hold a synchronous customer reply hostage."""
+    from app.tms import request_deadline
+
+    def h(req):
+        return httpx.Response(429, headers={"Retry-After": "51"})
+    c, sleeps = client(h)
+    c.bucket.penalise = lambda ra: None
+    token = request_deadline.set(time.monotonic() + 20)
+    try:
+        with pytest.raises(TMSUnavailable):
+            c.request("POST", "/x", json={})
+    finally:
+        request_deadline.reset(token)
+    assert sleeps == []  # gave up instead of sleeping past the budget

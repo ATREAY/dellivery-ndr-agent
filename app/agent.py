@@ -57,6 +57,8 @@ def conv_lock(conv_id: str) -> threading.Lock:
         return _conv_locks.setdefault(conv_id, threading.Lock())
 
 
+CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
 OUTCOME_FOR = {"reattempt": "reattempt_scheduled", "address": "address_updated",
                "payment_mode": "prepaid_link_sent", "rto": "rto_confirmed"}
 RESCUED = {"reattempt_scheduled", "address_updated", "prepaid_link_sent"}
@@ -226,12 +228,23 @@ def start_conversation(db, ship: Shipment, tms_key: str | None, source: str) -> 
 
 # ---- message handling ------------------------------------------------------------------------------------
 def handle_message(db, conv_id: str, text: str) -> list[str]:
+    import time as _time
+    from .tms import request_deadline
+    token = request_deadline.set(_time.monotonic() + settings.live_budget_s)
+    try:
+        return _handle_message(db, conv_id, text)
+    finally:
+        request_deadline.reset(token)
+
+
+def _handle_message(db, conv_id: str, text: str) -> list[str]:
     with conv_lock(conv_id):
         conv = db.get(Conversation, conv_id)
         if conv is None:
             raise KeyError(conv_id)
         ship = db.get(Shipment, conv.shipment_id)
-        text = (text or "").strip()[:2000]
+        # Postgres rejects NUL bytes; drop control chars except newline/tab, cap the length
+        text = CONTROL_RE.sub("", text or "").strip()[:2000]
         conv.last_customer_at = utcnow()
         _add_msg(db, conv, "customer", text or "(empty)")
         replies = _dispatch(db, conv, ship, text)
@@ -250,7 +263,8 @@ def handle_message(db, conv_id: str, text: str) -> list[str]:
 
 def _dispatch(db, conv: Conversation, ship: Shipment, text: str) -> list[str]:
     cfg = brand_config(ship.brand)
-    p = nlu.parse(text, _today(), (ship.address or {}).get("city"))
+    p = nlu.parse(text, _today(), (ship.address or {}).get("city"),
+                  address_flow=(conv.draft or {}).get("flow") == "address")
 
     # 1. states where the bot must stay quiet (or nearly)
     if conv.status == "opted_out":
@@ -259,7 +273,7 @@ def _dispatch(db, conv: Conversation, ship: Shipment, text: str) -> list[str]:
     if conv.human_takeover:
         conv.needs_attention = True
         return []
-    if p.lang:
+    if p.lang and not (conv.language in ("hi", "ta") and p.lang in ("en", "hinglish") and _is_short_reply(text, p)):
         conv.language = _lang_for(p.lang, cfg)
     lang = conv.language or "en"
     if p.stop:
@@ -311,6 +325,8 @@ def _dispatch(db, conv: Conversation, ship: Shipment, text: str) -> list[str]:
     # 3. confirmation stage
     new_info = p.has_schedule or p.has_address_info or p.not_ordered or p.dont_want or p.prepaid
     if conv.stage == "confirm" and conv.pending:
+        if p.affirm and new_info and _restates(p, conv.pending):
+            new_info = False  # "yes, return it" / "Yes, I'll pay online" is a yes to the same action
         if p.affirm and not new_info:
             conv.stage = "writing"
             log_event(db, conv.tenant, conv.awb, conv.id, "customer", "confirmed", {"action": conv.pending["action"]})
@@ -411,6 +427,23 @@ def _llm_fill(db, conv: Conversation, ship: Shipment, p: nlu.Parsed) -> None:
             setattr(p, attr, True)
 
 
+def _restates(p: nlu.Parsed, pending: dict) -> bool:
+    """Does the extra content in a "yes" just repeat the pending action (no new values)?"""
+    a = pending.get("action")
+    pl = pending.get("payload") or {}
+    if a == "rto":
+        return not (p.has_schedule or p.has_address_info or p.prepaid)
+    if a == "payment_mode":
+        return not (p.has_schedule or p.has_address_info or p.not_ordered or p.dont_want)
+    if a == "reattempt":
+        same_day = not p.day or p.day.isoformat() == pl.get("date")
+        same_slot = not p.slot or p.slot == pl.get("slot")
+        return same_day and same_slot and not (p.has_address_info or p.not_ordered or p.dont_want or p.prepaid)
+    if a == "address":
+        return not p.pincodes and not (p.address or {}).get("has_address") and not p.has_schedule
+    return False
+
+
 def _landmark_answer(p: nlu.Parsed, d: dict) -> bool:
     return bool(d.get("landmark_asked") and not d.get("landmark"))
 
@@ -458,11 +491,13 @@ def _address_flow(db, conv, ship, lang, cfg, p: nlu.Parsed, d: dict) -> list[str
     a = p.address or {}
     if a.get("has_address") and a.get("line1"):
         d["line1"] = a["line1"]
+    if a.get("city"):
+        d["city"] = a["city"]  # customer named the city; otherwise keep the one on the order
     if a.get("landmark"):
         d["landmark"] = a["landmark"]
     elif d.get("landmark_asked") and not d.get("landmark") and not p.pincodes and not a.get("has_address"):
-        if p.deny:
-            d["landmark"] = ""  # customer has no landmark: proceed without one
+        if p.deny or p.affirm or len(re.sub(r"\W", "", p.text)) < 3:
+            d["landmark"] = ""  # "no"/"yes"/"ok" is not a landmark: proceed without one
         else:
             lm = parse_address(p.text).get("landmark") or p.text.strip().strip(".।")
             d["landmark"] = lm[:80]
@@ -487,9 +522,14 @@ def _address_flow(db, conv, ship, lang, cfg, p: nlu.Parsed, d: dict) -> list[str
         conv.draft = d
         return [reply_prefix + q]
     conv.draft = d
-    payload = {"line1": d["line1"], "landmark": d.get("landmark") or "", "city": (ship.address or {}).get("city", ""),
+    payload = {"line1": d["line1"], "landmark": d.get("landmark") or "", "city": d.get("city") or (ship.address or {}).get("city", ""),
                "pincode": d["pincode"]}
     return _set_pending(db, conv, ship, lang, cfg, "address", payload)
+
+
+def _is_short_reply(text: str, p) -> bool:
+    """A Tamil or Hindi customer typing 'yes correct' or 'ok' is still a Tamil or Hindi customer."""
+    return (p.affirm or p.deny) and len(text.split()) <= 3
 
 
 def _check_pin(db, conv: Conversation, pin: str) -> tuple[bool, str | None]:

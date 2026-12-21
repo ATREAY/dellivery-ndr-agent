@@ -7,6 +7,7 @@
   honouring Retry-After. 4xx business errors (BAD_DATE, NOT_SERVICEABLE...) are never retried.
 - Writes always carry an Idempotency-Key (see writeback.py for the lost-response handling).
 """
+import contextvars
 import hashlib
 import logging
 import random
@@ -20,6 +21,16 @@ import httpx
 from .config import settings
 
 log = logging.getLogger("tms")
+
+
+# Deadline (time.monotonic) for the current live request. A customer reply must not hang on a
+# 51 s Retry-After: past the budget we give up and the outbox worker finishes the write later.
+request_deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar("request_deadline", default=None)
+
+
+def remaining_budget() -> float | None:
+    d = request_deadline.get()
+    return None if d is None else d - time.monotonic()
 
 
 def tenant_of(api_key: str) -> str:
@@ -147,13 +158,18 @@ class TMSClient:
         headers = {"Idempotency-Key": idem_key} if idem_key else {}
         last: Exception | None = None
         for attempt in range(self.max_retries + 1):
-            if not self.bucket.acquire(low_priority=low_priority):
+            left = remaining_budget()
+            if left is not None and left <= 0:
+                STATS.inc("budget_exceeded")
+                raise TMSUnavailable("live request time budget exhausted")
+            if not self.bucket.acquire(low_priority=low_priority, timeout=30.0 if left is None else min(30.0, left)):
                 STATS.inc("rate_limit_wait_timeouts")
                 raise TMSUnavailable("local rate limiter timeout")
             STATS.inc("requests")
             STATS.inc(f"{method.lower()}_requests")
             try:
-                resp = self.http.request(method, path, json=json, params=params, headers=headers)
+                timeout = settings.tms_timeout_s if left is None else max(1.0, min(settings.tms_timeout_s, left))
+                resp = self.http.request(method, path, json=json, params=params, headers=headers, timeout=timeout)
             except (httpx.TimeoutException, httpx.TransportError) as e:
                 STATS.inc("timeouts" if isinstance(e, httpx.TimeoutException) else "conn_errors")
                 last = TMSUnavailable(f"{type(e).__name__}: {e}")
@@ -196,6 +212,10 @@ class TMSClient:
             delay = retry_after
         else:  # full jitter: uniform(0, base * 2^attempt), capped
             delay = random.uniform(0, min(8.0, self.backoff_base * (2 ** attempt))) + 0.1
+        left = remaining_budget()
+        if left is not None and delay >= left:
+            STATS.inc("budget_exceeded")
+            raise TMSUnavailable(f"would wait {delay:.0f}s, over the live request budget")
         self.sleep(delay)
 
     # ---- endpoints ---------------------------------------------------------
