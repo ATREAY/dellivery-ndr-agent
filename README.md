@@ -148,6 +148,6 @@ app/        agent.py (state machine) · nlu.py · address.py · dates.py · temp
             tms.py (client) · writeback.py (outbox) · ingest.py (poller/webhook/jobs) · main.py (API) · static/ (UI)
 config/     brands.yaml
 docs/       discovery.md · decisions.md · eval_results.md   (ARCHITECTURE.md is at the root)
-scripts/    eval_harness.py · live_smoke.py · deploy_hf.sh
+scripts/    eval_harness.py · live_smoke.py · latency_probe.py · debug_convs.py · deploy_hf.sh
 tests/      128 tests: TMS client, idempotency under chaos, adversarial conversations, multilingual phrasings, fuzz inputs, PII and safety, API
 ```
