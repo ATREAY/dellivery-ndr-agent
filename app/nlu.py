@@ -197,7 +197,7 @@ def parse(text: str, today: date, city: str | None = None, address_flow: bool = 
     p.deny = bool(DENY.search(t)) and not p.affirm
     p.address_talk = bool(ADDRESS_TALK.search(t))
     # phone numbers / emails are never part of an address ("call me on 98xxxxxxxx, ...")
-    t_addr = PHONE_RE.sub(" ", EMAIL_RE.sub(" ", t))
+    t_addr = _strip_contacts(t)
     p.pincodes = find_pincodes(t_addr, strict=not address_flow)
     p.address = parse_address(t_addr, city, strict=not address_flow) \
         if (p.pincodes or p.address_talk or "," in t_addr) else {}
@@ -213,6 +213,19 @@ def parse(text: str, today: date, city: str | None = None, address_flow: bool = 
         if p.day and not p.slot and (p.off_topic or ("?" in t and not DELIVERY_VERB.search(t))):
             p.day = None
     return p
+
+
+CONTACT_LABEL = re.compile(
+    r"(?:\b(?:my|mera|meri|mobile|alt(?:ernate)?)\s+)*\b(?:mobile|mob|phone|ph|contact|whatsapp|number|no|num|"
+    r"e-?mail|mail|id)\b\.?(?:\s+(?:no|number|id)\b\.?)?\s*(?:is|hai|है|:|-)?\s*\x00", re.I)
+
+
+def _strip_contacts(text: str) -> str:
+    """Remove phone numbers and emails together with their labels ("my no 98...", "mail x@y")."""
+    t = PHONE_RE.sub("\x00", EMAIL_RE.sub("\x00", text))
+    t = CONTACT_LABEL.sub("\x00", t)
+    t = re.sub(r"\s*(?:\b(?:or|and|ya|aur)\s*)?\x00", " ", t)
+    return re.sub(r"(\s*[,.]\s*){2,}", ", ", t).strip(" ,.")
 
 
 def _day_without_pins(text: str, today: date) -> date | None:

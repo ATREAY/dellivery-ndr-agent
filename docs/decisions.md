@@ -8,7 +8,7 @@ Each entry gives the decision, why, and what it costs.
   - Legal said no customer numbers or addresses in third-party AI logs.
   - Brands said no promises.
   - Ritu wants cost per rescue under ₹10.
-  - Rules are instant, free and testable, and score 300/300 on the pilot set.
+  - Rules are instant, free and testable, and score 300/300 on the pilot set. On a blind set of 150 new phrasings they scored 82% on first run (0 unsafe replies, 0 wrong double bookings), and 149/150 after generic fixes; see docs/eval_results.md.
   - A template can't hallucinate a refund or a date.
 - **Cost.** Phrasings the rules don't cover fall to the LLM, or to a polite "I didn't get that", then hand-off after 3 tries. Adding a language means writing templates.
 - **Free LLM options.** Any OpenAI-compatible endpoint works: Groq (free tier) or Google Gemini (free tier). Prompts are masked either way.
@@ -37,7 +37,7 @@ Each entry gives the decision, why, and what it costs.
 
 ## 4. Rate limiting: token bucket per API key
 - **Decision.**
-  - 25 requests/min sustained with a burst of 5, so we can never exceed 30 in any 60 s window. The sandbox uses a fixed window and returns `Retry-After: 51`, which would stall a live chat for nearly a minute.
+  - 25 requests/min sustained with a burst of 5, so we can never exceed 30 in any 60 s window. The sandbox uses a fixed window and returns `Retry-After: 51`, which would stall a live chat for nearly a minute. A live request therefore has a 20 s budget (`LIVE_BUDGET_S`): past it, the write stays in the outbox, the customer is told it is in progress, and the background job finishes it.
   - One bucket **per key**, because the eval passes its own `tms_api_key` per conversation. Nothing is shared or cached across keys except pincode serviceability (global reference data).
   - The poller is low priority: it only takes a token when at least 3 are free, so live chats always have headroom.
   - On a 429 we empty the bucket and pause every caller on that key until `Retry-After`.

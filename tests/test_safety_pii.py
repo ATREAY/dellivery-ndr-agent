@@ -85,3 +85,11 @@ def test_every_template_passes_the_filter():
     for key, langs in T.items():
         for lang, text in langs.items():
             assert not violates(text), (key, lang)
+
+
+def test_contact_details_and_their_labels_never_reach_the_address(start, fake):
+    _, _, awb, say = start("ADDRESS_ISSUE", "en")
+    r = say("Flat 77, Canary Towers, Andheri, Mumbai 400053, near Zebra Park. my no 9876501234, mail canary@example.com")
+    assert "my no" not in r[0] and "mail" not in r[0] and "9876501234" not in r[0]
+    say("yes")
+    assert fake.ships[awb]["address"]["line1"] == "Flat 77, Canary Towers, Andheri"

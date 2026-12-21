@@ -1,4 +1,5 @@
 import hmac
+import logging
 import os
 import statistics
 from collections import Counter
@@ -16,6 +17,8 @@ from .config import settings
 from .db import Conversation, Event, Message, PollState, SessionLocal, Shipment, Writeback, as_utc, init_db, utcnow
 from .pii import mask_phone_display, setup_logging
 from .tms import STATS, TMSBusinessError, TMSError, tenant_of
+
+log = logging.getLogger("app")
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 
@@ -411,3 +414,10 @@ def ops_me(user=Depends(require_ops)):
 @app.exception_handler(HTTPException)
 async def http_exc(request: Request, exc: HTTPException):
     return JSONResponse({"error": exc.detail}, status_code=exc.status_code)
+
+
+@app.exception_handler(Exception)
+async def unexpected(request: Request, exc: Exception):
+    """Database down or a bug: a short JSON error, never a stack trace (details go to the masked log)."""
+    log.exception("unhandled error on %s", request.url.path)
+    return JSONResponse({"error": "temporarily unavailable, please retry"}, status_code=503)
