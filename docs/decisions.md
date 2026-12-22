@@ -27,6 +27,25 @@ Each entry gives the decision, why, and what it costs.
   2. POST. The client retries 5xx and timeouts **with the same key**.
   3. Still no answer? GET the shipment. If the change is there (for a re-attempt: matching `next_attempt` *and* a `REATTEMPT_SCHEDULED` event newer than our row), mark it `confirmed` (`lost_response_verified` in the timeline).
   4. Otherwise it stays `pending`, the customer hears "we're confirming", and the worker retries later with the same key.
+
+```mermaid
+flowchart TD
+    Y(["Customer says yes"]) --> K["key = sha256(tenant · awb · ndr_id · action)"]
+    K --> E{"Outbox row with<br/>this key exists?"}
+    E -- "yes, confirmed" --> DUP["Return confirmed<br/>no TMS call (deduped)"]
+    E -- "no" --> X{"Conflicting write<br/>already confirmed?<br/>e.g. RTO vs re-attempt"}
+    E -- "yes, pending" --> RB
+    X -- "yes" --> BLK["Blocked · conflict<br/>sent to ops"]
+    X -- "no" --> INS["INSERT pending row<br/>commit before the network call"]
+    INS --> POST["POST with Idempotency-Key<br/>client retries 5xx / 429 with the same key"]
+    POST -- "200, matches payload" --> OK["confirmed · tms_ack"]
+    POST -- "200, different next_attempt" --> CF["conflict · sent to ops"]
+    POST -- "4xx business error<br/>BAD_DATE, NOT_SERVICEABLE" --> F["failed · reason told<br/>to the customer"]
+    POST -- "no response / still 5xx" --> RB{"GET /v1/shipments/{awb}<br/>change already there?"}
+    RB -- "yes" --> V["confirmed · lost_response_verified"]
+    RB -- "no" --> P["stays pending<br/>worker retries later, same key"]
+    P -.-> RB
+```
 - **Guards.**
   - A confirmed row is never re-sent.
   - Re-attempt and RTO are mutually exclusive. The sandbox would accept both; we don't.
@@ -42,8 +61,35 @@ Each entry gives the decision, why, and what it costs.
   - The poller is low priority: it only takes a token when at least 3 are free, so live chats always have headroom.
   - On a 429 we empty the bucket and pause every caller on that key until `Retry-After`.
 
+```mermaid
+flowchart TD
+    REQ(["TMS request for API key K"]) --> BK["Bucket for K<br/>25 tokens/min · burst 5"]
+    BK --> PR{"Caller"}
+    PR -- "live chat / eval hook<br/>needs 1 token" --> T{"Token available<br/>and K not paused?"}
+    PR -- "poller<br/>needs 3 tokens, so 2 stay free" --> T
+    T -- "yes" --> SEND["Take 1 token · send"]
+    T -- "no" --> W{"Wait fits in the<br/>20 s live budget?"}
+    W -- "yes" --> T
+    W -- "no" --> OB["Give up for now<br/>write stays in the outbox<br/>customer told it is in progress"]
+    SEND --> RES{"Response"}
+    RES -- "2xx" --> DONE(["Done"])
+    RES -- "429" --> PEN["Empty bucket · pause every caller<br/>on K until Retry-After"] --> W
+    RES -- "5xx / timeout" --> BO["Backoff with jitter<br/>same Idempotency-Key"] --> W
+    RES -- "4xx business error" --> NR(["Not retried"])
+```
+
 ## 5. Polling plus webhook
 Karan said the webhook drops events, so the poller is the source of truth. It reads every page and dedupes on `(tenant, ndr_id)`. The webhook is only a hint for speed: on receipt we re-read that AWB from the feed.
+
+```mermaid
+flowchart LR
+    POLL["Poller · every 2 min<br/>GET /v1/ndr, all pages<br/>low priority tokens"] --> DD{"(tenant, ndr_id)<br/>seen before?"}
+    WH["Webhook ndr.created<br/>(may drop events)"] -. "hint: re-read this AWB" .-> DD
+    DD -- "yes" --> SKIP(["Ignore"])
+    DD -- "no" --> AGE{"NDR less than<br/>2 h old?"}
+    AGE -- "yes" --> MSG(["Open conversation<br/>send first message"])
+    AGE -- "no" --> BL(["Backlog for the desk<br/>no automatic message"])
+```
 
 Only NDRs from the last 2 h (`AUTO_CONTACT_MAX_AGE_H`; the brief's goal is contact within 30 min) are contacted automatically. Older ones show as "backlog" for the desk, because messaging someone about a week-old failed delivery is spam.
 
@@ -77,6 +123,19 @@ The courier needs a house number, landmark and pincode (Fatima). An address coun
 4. **Prevent:** add the case to the regression suite, and track "post-confirmation change requests" as a guardrail metric.
 
 ## 11. What I would measure in week 1
+
+```mermaid
+flowchart LR
+    S["Days 1–2 · Shadow<br/>bot proposes, desk approves<br/>measure agreement + wrong writes"] --> G1{"Wrong writes < 1%?"}
+    G1 -- "no" --> FIX["Fix rules / prompts<br/>stay in shadow"] --> S
+    G1 -- "yes" --> AB["Days 3–7 · Two pilot brands<br/>NDRs randomised 50/50"]
+    AB --> T["Treatment<br/>bot contacts the customer"]
+    AB --> CTL["Control<br/>handled as today"]
+    T & CTL --> CMP{"Treatment RTO clearly<br/>below control,<br/>guardrails green?"}
+    CMP -- "yes" --> EXP(["Expand to more brands"])
+    CMP -- "no" --> FIX
+```
+
 See the end of `discovery.md`:
 - shadow mode, then a 50/50 randomised control
 - contact within 30 min, reply rate, outcome mix by reason and language

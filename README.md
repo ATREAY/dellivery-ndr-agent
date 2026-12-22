@@ -38,11 +38,16 @@ Live check against the **real** sandbox: `python scripts/live_smoke.py --app htt
 
 ## How it works
 
-```
-TMS NDR feed (poll; webhook as a hint) ─► agent.handle_message() ◄─ web chat · eval hooks · ops console
-        ▲                                   │ rules NLU (4 languages) → optional masked LLM classify
-        │ Idempotency-Key + read-back       │ validate (date window, Sunday, pincode, brand rules)
-        └──────── outbox ◄── "yes" ◄────────┘ confirm-then-write → templated reply → safety filter
+```mermaid
+flowchart LR
+    FEED[["TMS NDR feed<br/>poll every 2 min<br/>webhook as a hint"]] --> AG
+    CH(["Web chat · voice call<br/>eval hooks · ops console"]) --> AG
+    subgraph AG["agent.handle_message · one lock per conversation"]
+        direction LR
+        P["Pre-checks<br/>STOP · takeover · abuse"] --> U["Understand<br/>rules in 4 languages<br/>masked LLM fallback"] --> V["Validate<br/>date window · pincode<br/>brand rules"] --> C{"Customer<br/>said yes to the<br/>read-back?"}
+    end
+    C -- "not yet" --> R["Templated reply<br/>in the customer's script<br/>safety filter"]
+    C -- "yes" --> O[("Outbox row<br/>Idempotency-Key")] --> T[["TMS write<br/>read back if the<br/>response is lost"]] --> R
 ```
 
 1. **Rules first.** Language, intent, dates ("kal", "parso", "நாளை மறுநாள்", "परसों", "next Monday") and addresses are parsed deterministically. The LLM is an optional fallback that only *classifies* masked text into a fixed set of intents. It never writes replies and never sees an address.

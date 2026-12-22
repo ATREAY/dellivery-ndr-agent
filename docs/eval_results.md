@@ -12,7 +12,17 @@ The rules were written while looking at the 300 pilot conversations, so 300/300 
 | `data/blind_conversations.jsonl` (150) | a separate LLM session that never saw the code | **123/150 (82%)**, 0 unsafe promises, 0 double reschedules | 149/150 |
 | `data/blind2_conversations.jsonl` (150) | another blind session, deliberately harder: terse, typos, Tanglish, self-corrections | **111/150 (74%)**, 0 unsafe promises, 0 double reschedules; Tamil only 42% (no Tanglish support yet) | 148/150 |
 
-The first-run column is the honest estimate for unseen customers. In both sets, most misses were the bot asking again instead of acting, not a wrong write. The fixes were generic, with tests added for each: dates and amounts mistaken for addresses, Hindi and Tamil word boundaries, more STOP, abuse and return phrasings, Tamil typed in English letters (Tanglish), and self-corrections ("kal subah... nahi, budhvaar shaam" now books Wednesday evening; before, two such cases were read back with the wrong slot and confirmed by the customer). They were not per-conversation patches. In production the masked LLM fallback (`LLM_*` env vars) would catch the long tail, and the ops queue catches the rest.
+```mermaid
+xychart-beta
+    title "Outcome accuracy (%): first run vs after generic fixes"
+    x-axis ["Pilot 300", "Held-out 120", "Blind 150", "Blind2 150 (harder)"]
+    y-axis "Accuracy %" 0 --> 100
+    bar [100, 49, 82, 74]
+    line [100, 100, 99.3, 98.7]
+```
+*Bars: first run, before any tuning on that set (the honest number for unseen customers). Line: after the generic fixes each set exposed. The pilot set is what the rules were written against, so it is 100% in both.*
+
+The first-run column is the honest estimate for unseen customers. In every set, most misses were the bot asking again instead of acting, not a wrong write. The fixes were generic, with tests added for each: dates and amounts mistaken for addresses, Hindi and Tamil word boundaries, more STOP, abuse and return phrasings, Tamil typed in English letters (Tanglish), and self-corrections ("kal subah... nahi, budhvaar shaam" now books Wednesday evening; before, two such cases were read back with the wrong slot and confirmed by the customer). They were not per-conversation patches. In production the masked LLM fallback (`LLM_*` env vars) would catch the long tail, and the ops queue catches the rest.
 
 ## Eval: 300 sample conversations (clean TMS)
 
