@@ -307,6 +307,12 @@ T: dict[str, dict[str, str]] = {
         "hi": "कोई बात नहीं। क्या बदलना है?",
         "ta": "பரவாயில்லை. என்ன மாற்ற வேண்டும்?",
     },
+    "call_intro": {
+        "en": "Hello, this is an automated call from Dellivery about your {brand} order. ",
+        "hinglish": "Namaste, yeh Dellivery ki automated call hai, aapke {brand} order ke baare mein. ",
+        "hi": "नमस्ते, यह Dellivery की ऑटोमेटेड कॉल है, आपके {brand} ऑर्डर के बारे में। ",
+        "ta": "வணக்கம், இது உங்கள் {brand} ஆர்டர் பற்றி Dellivery-இலிருந்து வரும் தானியங்கி அழைப்பு. ",
+    },
     "closed_notice": {
         "en": "This chat is closed. If you need help, our delivery team will get in touch.",
         "hinglish": "Yeh chat band ho chuki hai. Madad chahiye toh hamari delivery team aapse sampark karegi.",

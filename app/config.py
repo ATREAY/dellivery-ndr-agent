@@ -44,6 +44,8 @@ class Settings:
         # "shipment" matches the TMS model (opt-out is per AWB) and is the default because the
         # sandbox reuses the same fake phone numbers for every NDR. See docs/decisions.md.
         self.opt_out_scope = os.getenv("OPT_OUT_SCOPE", "shipment")
+        # bonus: place a (browser-simulated) voice call when a customer stays silent after the reminder
+        self.voice_calls = _bool("VOICE_CALLS", True)
 
         self.ops_user = os.getenv("OPS_USER", "ops")
         self.ops_password = os.getenv("OPS_PASSWORD", "dellivery-demo")

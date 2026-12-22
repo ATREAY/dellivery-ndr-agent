@@ -23,6 +23,7 @@
 │  Channels (all call the same handle_message):                                                  │
 │    /api/eval/conversations[/{id}/messages]   (sync: returns after the TMS write finishes)      │
 │    /chat/{token}                             (WhatsApp-style web chat)                          │
+│    /call/{token}                             (voice call: browser speech in/out, bonus)        │
 │    /console + /api/ops/*                     (login; list, transcript, timeline, takeover,     │
 │                                               metrics, TMS health, "create test NDR")          │
 └─────────────────────────────────────────────┬───────────────────────────────────────────────────┘
@@ -71,3 +72,4 @@ Short version below; the full reasoning is in [docs/decisions.md](docs/decisions
 | Process model | One process, one worker, in-process locks and threads | Queue + workers (Celery/Redis) | Fewer moving parts on a free host; the load is a few hundred NDRs a day. Scaling out would need DB row locks instead of thread locks |
 | STOP scope | Per shipment by default, per phone configurable | Always per phone | Every sandbox NDR shares one phone number; per phone is the likely production choice, left as an open question for Legal |
 | Storage | Postgres (Neon), SQLite locally | SQLite in production | Free hosts have ephemeral disks |
+| Voice call (bonus) | Simulated in the browser: speech synthesis speaks the template, speech recognition turns the answer into text for the same `handle_message` | Real calls via Twilio or Exotel | Free and testable live; telephony costs money and a trial can only call verified numbers. Swapping in a provider means replacing only the speech in/out, not the agent |

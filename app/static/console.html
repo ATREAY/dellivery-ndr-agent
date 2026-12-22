@@ -179,6 +179,7 @@ async function loadDetail(keepInput){
      ${c.human ? '<button id="rel">Release to bot</button>' : '<button class="pri" id="tko" '+(c.status==='opted_out'?'disabled':'')+'>Take over</button>'}
      <button id="cls" class="danger" ${c.status==='closed'||c.status==='opted_out'?'disabled':''}>Close</button>
      <a href="/chat/${esc(c.chat_token)}" target="_blank"><button>Open customer chat ↗</button></a>
+     ${c.status==='opted_out' ? '' : `<a href="/call/${esc(c.chat_token)}" target="_blank" title="Simulated outbound voice call (bonus)"><button>📞 Voice call ↗</button></a>`}
    </div>
    <div class="cols">
      <div>

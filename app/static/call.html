@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dellivery · voice call</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600&family=Noto+Sans+Devanagari&family=Noto+Sans+Tamil&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#0b3d2e;--card:#0f5240;--txt:#eafff6;--muted:#9fd6c2;--accent:#25d366;--red:#e5484d}
+  *{box-sizing:border-box} body{margin:0;font-family:"Noto Sans","Noto Sans Devanagari","Noto Sans Tamil",sans-serif;background:var(--bg);color:var(--txt)}
+  .app{max-width:480px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;padding:18px}
+  .who{text-align:center;margin-top:8px} .avatar{width:84px;height:84px;border-radius:50%;background:var(--card);display:flex;align-items:center;justify-content:center;font-size:36px;margin:0 auto 10px}
+  .name{font-size:20px;font-weight:600} .sub{color:var(--muted);font-size:13px;margin-top:4px}
+  .state{text-align:center;margin:14px 0;font-size:14px;color:var(--muted);min-height:20px}
+  .state.live{color:var(--accent)} .pulse{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);margin-right:6px;animation:p 1s infinite}
+  @keyframes p{50%{opacity:.25}}
+  #log{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:6px 0}
+  .t{padding:8px 11px;border-radius:12px;max-width:88%;font-size:14px;line-height:1.4;white-space:pre-wrap}
+  .t.agent{background:var(--card);align-self:flex-start} .t.customer{background:#1f7a5c;align-self:flex-end}
+  .t .l{display:block;font-size:11px;color:var(--muted);margin-bottom:2px}
+  .controls{display:flex;justify-content:center;gap:22px;margin:14px 0}
+  .btn{width:64px;height:64px;border-radius:50%;border:0;font-size:26px;cursor:pointer;color:#fff}
+  .answer{background:var(--accent)} .hang{background:var(--red)} .mic{background:#2b6f5a} .mic.on{background:var(--accent)}
+  .btn:disabled{opacity:.4;cursor:default}
+  form{display:flex;gap:8px} input{flex:1;padding:10px;border-radius:20px;border:0;font:inherit}
+  form button{border:0;border-radius:20px;padding:0 14px;background:var(--accent);color:#063;font-weight:600}
+  .note{font-size:12px;color:var(--muted);text-align:center;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="who"><div class="avatar">📞</div><div class="name" id="title">Dellivery</div><div class="sub" id="sub">Incoming call · delivery assistant</div></div>
+  <div class="state" id="state">Tap the green button to answer.</div>
+  <div id="log"></div>
+  <div class="controls">
+    <button class="btn answer" id="answer" title="Answer">📞</button>
+    <button class="btn mic" id="mic" title="Speak" disabled>🎤</button>
+    <button class="btn hang" id="hang" title="Hang up" disabled>✕</button>
+  </div>
+  <form id="f"><input id="m" placeholder="Or type what you'd say…" disabled><button id="send" disabled>Say</button></form>
+  <div class="note" id="note">Simulated call in your browser (speech synthesis and recognition), standing in for a telephony provider. Same agent and rules as the chat.</div>
+</div>
+<script>
+const token = location.pathname.split('/').pop();
+const $ = id => document.getElementById(id);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+// what the voice speaks and what the recogniser listens for, per conversation language
+const SPEAK = {en:'en-IN', hinglish:'en-IN', hi:'hi-IN', ta:'ta-IN'};
+const LISTEN = {en:'en-IN', hinglish:'hi-IN', hi:'hi-IN', ta:'ta-IN'};
+let lang = 'en', live = false, rec = null, listening = false;
+
+function add(role, text){
+  const d = document.createElement('div'); d.className = 't ' + role;
+  const l = document.createElement('span'); l.className = 'l'; l.textContent = role === 'agent' ? 'Dellivery' : 'You';
+  d.appendChild(l); d.appendChild(document.createTextNode(text));
+  $('log').appendChild(d); $('log').scrollTop = $('log').scrollHeight;
+}
+function state(text, isLive){ $('state').innerHTML = (isLive ? '<span class="pulse"></span>' : '') + text; $('state').className = 'state' + (isLive ? ' live' : ''); }
+// chat wording that makes no sense when spoken
+function forVoice(t){
+  return t.replace(/\s*\((?:[^)]*STOP[^)]*)\)/g, '').replace(/Reply (YES|STOP)/gi, 'Say $1').replace(/\bReply\b/g, 'Say')
+          .replace(/"हाँ" लिखें/g, '"हाँ" कहें').replace(/Haan likhein/g, 'Haan boliye').replace(/அனுப்புங்கள்/g, 'சொல்லுங்கள்');
+}
+function pickVoice(code){
+  const vs = speechSynthesis.getVoices();
+  return vs.find(v => v.lang === code) || vs.find(v => v.lang && v.lang.startsWith(code.slice(0, 2)));
+}
+function speak(text){
+  return new Promise(res => {
+    if (!('speechSynthesis' in window)) return res();
+    const u = new SpeechSynthesisUtterance(forVoice(text));
+    u.lang = SPEAK[lang] || 'en-IN';
+    const v = pickVoice(u.lang); if (v) u.voice = v;
+    else $('note').textContent = `No ${u.lang} voice installed in this browser: the call shows the words instead.`;
+    // some browsers never fire onend (no voice installed): don't let the call hang
+    let done = false; const fin = () => { if (!done) { done = true; res(); } };
+    u.rate = 0.98; u.onend = fin; u.onerror = fin;
+    setTimeout(fin, 2500 + 75 * u.text.length);
+    speechSynthesis.speak(u);
+  });
+}
+async function botSays(texts){
+  for (const t of texts){ add('agent', t); state('Dellivery is speaking…', true); await speak(t); }
+  if (live) listen();
+}
+function listen(){
+  if (!SR) { state('Your browser cannot listen: type your answer below.', true); $('m').focus(); return; }
+  if (listening) return;
+  rec = new SR(); rec.lang = LISTEN[lang] || 'en-IN'; rec.interimResults = false; rec.maxAlternatives = 1;
+  rec.onstart = () => { listening = true; $('mic').classList.add('on'); state('Listening… speak now', true); };
+  rec.onend = () => { listening = false; $('mic').classList.remove('on'); if (live && $('state').textContent.startsWith('Listening')) state('Tap 🎤 to speak, or type below.', true); };
+  rec.onerror = () => {};
+  rec.onresult = e => { const said = e.results[0][0].transcript.trim(); if (said) customerSays(said); };
+  try { rec.start(); } catch (e) {}
+}
+async function customerSays(text){
+  add('customer', text); state('…', true);
+  const r = await fetch(`/api/call/${token}/say`, {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({text})});
+  const j = await r.json();
+  if (j.language) lang = j.language;
+  const msgs = (j.messages || []).map(m => m.text);
+  if (j.status && j.status !== 'active') live = false;
+  if (msgs.length) await botSays(msgs);
+  else if (live) listen();
+  if (!live) end('Call ended. Thank you!');
+}
+function end(msg){
+  live = false; try { rec && rec.abort(); } catch (e) {}
+  speechSynthesis.cancel();
+  ['mic','hang','m','send'].forEach(id => $(id).disabled = true);
+  state(msg || 'Call ended.');
+}
+$('answer').onclick = async () => {
+  $('answer').disabled = true;
+  const r = await fetch(`/api/call/${token}/start`, {method:'POST'});
+  if (!r.ok) { const e = await r.json().catch(() => ({})); state(e.error || 'This call cannot be connected.'); return; }
+  const j = await r.json();
+  lang = j.language || 'en';
+  $('title').textContent = (j.brand || 'Dellivery') + ' · via Dellivery';
+  $('sub').textContent = 'Shipment ' + j.awb;
+  live = j.status === 'active' || j.status === 'handed_to_ops';
+  ['mic','hang','m','send'].forEach(id => $(id).disabled = !live);
+  $('hang').disabled = false;
+  await botSays([j.text]);
+  if (!live) end('Call ended.');
+};
+$('mic').onclick = () => { if (live) listen(); };
+$('hang').onclick = () => end('You hung up.');
+$('f').onsubmit = e => { e.preventDefault(); const t = $('m').value.trim(); if (t && live) { $('m').value = ''; customerSays(t); } };
+if ('speechSynthesis' in window) speechSynthesis.getVoices();  // load the voice list early
+</script>
+</body>
+</html>

@@ -190,6 +190,32 @@ def chat_send(token: str, body: EvalMessage, db=Depends(get_db)):
     return {"ok": True}
 
 
+# ---- voice call (bonus): browser speech in and out, same agent behind it -------------------------------------
+@app.get("/call/{token}")
+def call_page(token: str):
+    return FileResponse(os.path.join(STATIC, "call.html"))
+
+
+@app.post("/api/call/{token}/start")
+def call_start(token: str, db=Depends(get_db)):
+    conv = _conv_by_token(db, token)
+    ship = db.get(Shipment, conv.shipment_id)
+    r = agent.voice_call_start(db, conv.id)
+    if not r["ok"]:
+        raise HTTPException(409, "customer opted out: no calls")
+    return {**r, "brand": ship.brand, "awb": ship.awb}
+
+
+@app.post("/api/call/{token}/say")
+def call_say(token: str, body: EvalMessage, db=Depends(get_db)):
+    conv = _conv_by_token(db, token)
+    agent.log_event(db, conv.tenant, conv.awb, conv.id, "customer", "voice_call_turn", {"chars": len(body.text)})
+    db.commit()
+    replies = agent.handle_message(db, conv.id, body.text)
+    db.refresh(conv)
+    return {"messages": [{"text": r} for r in replies], "status": conv.status, "language": conv.language}
+
+
 # ---- ops console ---------------------------------------------------------------------------------------------
 @app.get("/login")
 def login_page():

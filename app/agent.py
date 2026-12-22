@@ -662,9 +662,35 @@ def run_reminders(db, now_utc: datetime | None = None, only_conv: str | None = N
                 conv.outcome = "no_response"
                 _handoff(db, conv, "no_reply_after_reminder")
                 conv.outcome = "no_response"
+                if settings.voice_calls:
+                    # no reply to chat or reminder: try a voice call; answering it reopens the conversation
+                    log_event(db, conv.tenant, conv.awb, conv.id, "agent", "voice_call_placed",
+                              {"call_url": f"/call/{conv.chat_token}", "why": "no_reply_after_reminder"})
+                    out["called"] = out.get("called", 0) + 1
                 db.commit()
             out["handed_off"] += 1
     return out
+
+
+def voice_call_start(db, conv_id: str, by: str = "customer") -> dict:
+    """The customer answered the call: greet, then ask the same question the chat would ask next."""
+    with conv_lock(conv_id):
+        conv = db.get(Conversation, conv_id)
+        ship = db.get(Shipment, conv.shipment_id)
+        lang = conv.language or "en"
+        if conv.status == "opted_out":
+            return {"ok": False, "reason": "opted_out", "language": lang}
+        log_event(db, conv.tenant, conv.awb, conv.id, by, "voice_call_answered", {})
+        intro = t("call_intro", lang, brand=ship.brand or "")
+        if conv.status == "closed":
+            wb = (conv.outcome_detail or {}).get("action")
+            text = intro + (t("already_done", lang, summary=_summary(conv, wb, lang)) if wb in SUMMARY
+                            else t("closed_notice", lang))
+        else:
+            text = intro + current_question(conv, ship, lang)
+        _add_msg(db, conv, "agent", "📞 " + text)
+        db.commit()
+        return {"ok": True, "text": text, "language": lang, "status": conv.status}
 
 
 def run_pending_writes(db) -> dict:

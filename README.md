@@ -34,6 +34,7 @@ Live check against the **real** sandbox: `python scripts/live_smoke.py --app htt
 | **G2** Per-brand config: tone, allowed actions, languages, quiet hours | [config/brands.yaml](config/brands.yaml) |
 | **Bonus** Pincode serviceability check | Checked against `GET /v1/pincodes/{pin}` **before** confirming an address |
 | **Bonus** Replies in Tamil and Hindi script | Every template exists in Tamil script and Devanagari, and the bot mirrors the script the customer writes in |
+| **Bonus** Voice call for customers who don't reply | [app/static/call.html](app/static/call.html), `voice_call_start` in [app/agent.py](app/agent.py), [tests/test_voice.py](tests/test_voice.py). Browser-simulated, see Feature status |
 
 ## How it works
 
@@ -75,7 +76,7 @@ Both hooks are synchronous. The reply returns only after any TMS write-back has 
 
 | What | How | Result |
 |---|---|---|
-| Unit and integration tests | `python -m pytest -q` | 190 pass: TMS client, idempotency under chaos, agent flows, red-team, multilingual, fuzz, concurrency, failures, metrics, PII |
+| Unit and integration tests | `python -m pytest -q` | 193 pass: TMS client, idempotency under chaos, agent flows, red-team, multilingual, fuzz, concurrency, failures, metrics, PII |
 | Pilot conversations | `python scripts/eval_harness.py [--chaos]` | 300/300 clean, and 300/300 with 30% 500s plus 20% lost responses |
 | Unseen phrasings | `--data data/blind_conversations.jsonl`, `blind2_conversations.jsonl` | First runs 82% and 74% (harder set); 149/150 and 148/150 after fixes |
 | Judge-style live check | `python scripts/live_smoke.py --app URL` | 8/8 against the real sandbox, including the deployed app |
@@ -103,7 +104,7 @@ Both hooks are synchronous. The reply returns only after any TMS write-back has 
 | Bonus: pincode serviceability check | ✅ Live | Checked with the TMS before the address is confirmed |
 | Bonus: Tamil and Hindi script replies | ✅ Live | |
 | LLM fallback for unrecognised messages | ⚙️ Optional, off in production | Any OpenAI-compatible endpoint (e.g. Gemini Flash free tier) via `LLM_*` env vars; sees masked text only |
-| Bonus: voice call | ❌ Not built | Out of scope for the week; see [docs/discovery.md](docs/discovery.md) |
+| Bonus: voice call for customers who don't reply | ✅ Live (simulated in the browser) | A customer silent after the reminder gets a call, logged as `voice_call_placed`. `/call/{token}` speaks the bot's question in their language and listens (browser speech synthesis and recognition, free; typed fallback). Answers go through the same agent, so the confirm-before-write rule and TMS writes are unchanged. Ops can also start a call from the console (📞). A real phone line would need a paid telephony provider |
 | Real WhatsApp channel | ❌ Not built | The web chat at `/chat/{token}` stands in for it; a WhatsApp adapter would call the same `handle_message` |
 
 ## Test logins
@@ -141,7 +142,7 @@ uvicorn app.main:app --reload --port 8000   # SQLite by default; open http://loc
 In the console, **+ Test NDR** creates a fresh NDR in the sandbox and opens the customer's chat in a new tab, so you can play the customer.
 
 ```bash
-python -m pytest -q                             # 190 tests
+python -m pytest -q                             # 193 tests
 python scripts/eval_harness.py [--chaos]         # 300 sample conversations
 python scripts/live_smoke.py --app http://localhost:8000   # against the real TMS sandbox
 ```
@@ -163,5 +164,5 @@ app/        agent.py (state machine) · nlu.py · address.py · dates.py · temp
 config/     brands.yaml
 docs/       discovery.md · decisions.md · eval_results.md   (ARCHITECTURE.md is at the root)
 scripts/    eval_harness.py · live_smoke.py · live_load.py · restart_check.py · browser_check.py · latency_probe.py · debug_convs.py
-tests/      190 tests: TMS client, idempotency under chaos, adversarial and red-team conversations, multilingual phrasings, fuzz inputs, concurrency, dependency failures, metrics, PII and safety, API
+tests/      193 tests: TMS client, idempotency under chaos, adversarial and red-team conversations, multilingual phrasings, fuzz inputs, concurrency, dependency failures, metrics, PII and safety, API
 ```
