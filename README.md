@@ -127,6 +127,7 @@ I used AI coding assistants throughout, as the challenge allows. What they did, 
 | Code | Generating most of the code and tests from my design, then fixing failures | Reviewed every module; I can explain each part (see [docs/decisions.md](docs/decisions.md)) |
 | Evaluation | Writing the eval harness; generating a blind held-out set of new phrasings | Used the misses to decide which rules to widen and that the LLM fallback can stay off |
 | Deployment | Writing the Dockerfile, Render blueprint and CI | Set up Neon, Render and GitHub; ran the live checks |
+| Voice-call bonus | Building the browser call page and its tests | Chose a free, browser-simulated call over paid telephony; tested it by voice in Chrome |
 
 The product itself uses no paid AI: replies come from templates, and the optional LLM fallback is off in production.
 
