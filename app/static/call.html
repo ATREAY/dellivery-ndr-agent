@@ -48,6 +48,10 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const SPEAK = {en:'en-IN', hinglish:'en-IN', hi:'hi-IN', ta:'ta-IN'};
 const LISTEN = {en:'en-IN', hinglish:'hi-IN', hi:'hi-IN', ta:'ta-IN'};
 let lang = 'en', live = false, rec = null, listening = false;
+// busy: a reply is being processed or the bot is speaking, so we take no input
+// lastSpoken: what the bot just said, so we can drop our own voice if the mic picks it up
+let busy = false, finishing = false, silenceTimer = null, lastSpoken = '';
+const PAUSE_MS = 1800;  // send after this much silence
 
 function add(role, text){
   const d = document.createElement('div'); d.className = 't ' + role;
@@ -92,17 +96,52 @@ async function speak(text){
     speechSynthesis.speak(u);
   });
 }
+function words(t){ return t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean); }
+// true when what we heard is mostly the bot's own last prompt (speaker echo into the mic)
+function isEcho(text){
+  const w = words(text); if (w.length < 3 || !lastSpoken) return false;
+  const said = new Set(words(lastSpoken));
+  return w.filter(x => said.has(x)).length / w.length > 0.6;
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
 async function botSays(texts){
-  for (const t of texts){ add('agent', t); state('Dellivery is speaking…', true); await speak(t); }
+  busy = true; stopListening(true);
+  for (const t of texts){
+    add('agent', t); state('Dellivery is speaking…', true);
+    lastSpoken = forVoice(t); await speak(t);
+  }
+  // don't open the mic until the speakers are quiet
+  for (let i = 0; i < 100 && 'speechSynthesis' in window && speechSynthesis.speaking; i++) await wait(200);
+  await wait(400);
+  busy = false;
   if (live) listen();
+}
+function stopListening(abort){
+  clearTimeout(silenceTimer);
+  if (rec) { try { abort ? rec.abort() : rec.stop(); } catch (e) {} }
+  if (abort) { rec = null; listening = false; $('mic').classList.remove('on'); }
 }
 function listen(){
   if (!SR) { state('Your browser cannot listen: type your answer below.', true); $('m').focus(); return; }
-  if (listening) return;
-  rec = new SR(); rec.lang = LISTEN[lang] || 'en-IN'; rec.interimResults = false; rec.maxAlternatives = 1;
-  rec.onstart = () => { listening = true; $('mic').classList.add('on'); state('Listening… speak now', true); };
-  rec.onend = () => { listening = false; $('mic').classList.remove('on'); if (live && $('state').textContent.startsWith('Listening')) state('Tap 🎤 to speak, or type below.', true); };
-  rec.onerror = e => {
+  if (listening || busy || !live) return;
+  finishing = false; $('m').value = '';
+  const r = new SR(); rec = r;
+  r.lang = LISTEN[lang] || 'en-IN'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+  r.onstart = () => { listening = true; $('mic').classList.add('on'); state('Listening… speak, then pause (or tap 🎤 when done)', true); };
+  r.onresult = e => {
+    // show the whole sentence live; only send it once the customer pauses
+    let text = '';
+    for (let i = 0; i < e.results.length; i++) text += e.results[i][0].transcript + ' ';
+    $('m').value = text.replace(/\s+/g, ' ').trim();
+    clearTimeout(silenceTimer); silenceTimer = setTimeout(finish, PAUSE_MS);
+  };
+  r.onend = () => {
+    if (rec !== r) return;
+    listening = false; $('mic').classList.remove('on');
+    if ($('m').value.trim() && !finishing) finish();
+    else if (live && !busy && $('state').textContent.startsWith('Listening')) state('Tap 🎤 to speak, or type below.', true);
+  };
+  r.onerror = e => {
     const why = {'not-allowed': 'Microphone blocked: allow it from the icon in the address bar, then tap 🎤.',
                  'service-not-allowed': 'Microphone blocked: allow it from the icon in the address bar, then tap 🎤.',
                  'audio-capture': 'No microphone found. Type your answer below.',
@@ -111,22 +150,39 @@ function listen(){
     if (why) { setTimeout(() => state(why, true), 50); }
     console.warn('speech recognition:', e.error);
   };
-  rec.onresult = e => { const said = e.results[0][0].transcript.trim(); if (said) customerSays(said); };
-  try { rec.start(); } catch (e) {}
+  try { r.start(); } catch (e) {}
+}
+function finish(){
+  if (finishing) return; finishing = true;
+  stopListening(false);
+  const text = $('m').value.trim(); $('m').value = '';
+  if (!text || !live) return;
+  if (isEcho(text)) {
+    $('note').textContent = 'That sounded like my own voice coming back through your speakers. Headphones help; otherwise wait until I finish speaking.';
+    setTimeout(() => { finishing = false; listen(); }, 300);
+    return;
+  }
+  customerSays(text);
 }
 async function customerSays(text){
+  if (busy) return; busy = true;
+  stopListening(true);
   add('customer', text); state('…', true);
-  const r = await fetch(`/api/call/${token}/say`, {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({text})});
-  const j = await r.json();
+  let j = {};
+  try {
+    const r = await fetch(`/api/call/${token}/say`, {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({text})});
+    j = await r.json();
+  } catch (e) { j = {messages: [{text: 'Sorry, the line dropped for a moment. Please say that again.'}]}; }
   if (j.language) lang = j.language;
   const msgs = (j.messages || []).map(m => m.text);
   if (j.status && j.status !== 'active') live = false;
+  busy = false;
   if (msgs.length) await botSays(msgs);
   else if (live) listen();
   if (!live) end('Call ended. Thank you!');
 }
 function end(msg){
-  live = false; try { rec && rec.abort(); } catch (e) {}
+  live = false; clearTimeout(silenceTimer); try { rec && rec.abort(); } catch (e) {}
   speechSynthesis.cancel();
   ['mic','hang','m','send'].forEach(id => $(id).disabled = true);
   state(msg || 'Call ended.');
@@ -145,9 +201,9 @@ $('answer').onclick = async () => {
   await botSays([j.text]);
   if (!live) end('Call ended.');
 };
-$('mic').onclick = () => { if (live) listen(); };
+$('mic').onclick = () => { if (!live) return; if (listening) finish(); else listen(); };
 $('hang').onclick = () => end('You hung up.');
-$('f').onsubmit = e => { e.preventDefault(); const t = $('m').value.trim(); if (t && live) { $('m').value = ''; customerSays(t); } };
+$('f').onsubmit = e => { e.preventDefault(); const t = $('m').value.trim(); if (t && live && !busy) { $('m').value = ''; customerSays(t); } };
 if ('speechSynthesis' in window) speechSynthesis.getVoices();  // load the voice list early
 </script>
 </body>
