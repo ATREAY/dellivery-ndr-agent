@@ -83,6 +83,7 @@ Both hooks are synchronous. The reply returns only after any TMS write-back has 
 | Parallel load on the live app | `python scripts/live_load.py --app URL` | 28 parallel conversations (20 keys plus 8 on one key): all written exactly once. Reply p50 6.6 s, p95 11.6 s, max 19.8 s |
 | Kill and restart, TMS outage | `python scripts/restart_check.py` | 7/7: resumes mid-chat; during the outage the customer gets a holding reply under 20 s and the write finishes once after restart; reminder still sent once |
 | Browser click-through | `python scripts/browser_check.py URL` (needs `playwright`) | 17/17 in headless Chrome: login, filters, Tamil chat, takeover, release, close, XSS payload shown as text, no duplicate bubbles, scroll kept on refresh, no JS errors |
+| Voice call (echo and half-sentences) | `python scripts/voice_check.py URL TOKEN` (needs `playwright`) | Scripted microphone in headless Chrome: the bot's own prompt played back is dropped, a sentence arriving in pieces is sent once after the pause, then "yes" books the slot. Also tried by voice in Chrome |
 | PII in logs | canary phone, email, name and key sent through a real server | 0 occurrences in server logs; phone shown as `XXXXXX1234` in the console |
 | Fresh clone | clone, `pip install -r requirements-dev.txt`, run the steps above | Works on Python 3.12 and 3.13 |
 | Time zones | server in UTC, rules in IST | Sunday and +3-day rules checked at 23:50, 00:10 and 05:00 IST |
@@ -104,7 +105,7 @@ Both hooks are synchronous. The reply returns only after any TMS write-back has 
 | Bonus: pincode serviceability check | ✅ Live | Checked with the TMS before the address is confirmed |
 | Bonus: Tamil and Hindi script replies | ✅ Live | |
 | LLM fallback for unrecognised messages | ⚙️ Optional, off in production | Any OpenAI-compatible endpoint (e.g. Gemini Flash free tier) via `LLM_*` env vars; sees masked text only |
-| Bonus: voice call for customers who don't reply | ✅ Live (simulated in the browser) | A customer silent after the reminder gets a call, logged as `voice_call_placed`. `/call/{token}` speaks the bot's question in their language and listens (browser speech synthesis and recognition, free; typed fallback). Answers go through the same agent, so the confirm-before-write rule and TMS writes are unchanged. Ops can also start a call from the console (📞). A real phone line would need a paid telephony provider |
+| Bonus: voice call for customers who don't reply | ✅ Live (simulated in the browser) | A customer silent after the reminder gets a call, logged as `voice_call_placed`. `/call/{token}` speaks the bot's question in their language and listens (browser speech synthesis and recognition, free; typed fallback). It waits for the customer to finish (sends after a ~2 s pause or a tap on 🎤), keeps the mic off while the bot speaks and drops anything that is just the bot's own voice echoing back. Answers go through the same agent, so the confirm-before-write rule and TMS writes are unchanged. Ops can also start a call from the console (📞). A real phone line would need a paid telephony provider |
 | Real WhatsApp channel | ❌ Not built | The web chat at `/chat/{token}` stands in for it; a WhatsApp adapter would call the same `handle_message` |
 
 ## Test logins
@@ -127,7 +128,7 @@ I used AI coding assistants throughout, as the challenge allows. What they did, 
 | Code | Generating most of the code and tests from my design, then fixing failures | Reviewed every module; I can explain each part (see [docs/decisions.md](docs/decisions.md)) |
 | Evaluation | Writing the eval harness; generating a blind held-out set of new phrasings | Used the misses to decide which rules to widen and that the LLM fallback can stay off |
 | Deployment | Writing the Dockerfile, Render blueprint and CI | Set up Neon, Render and GitHub; ran the live checks |
-| Voice-call bonus | Building the browser call page and its tests | Chose a free, browser-simulated call over paid telephony; tested it by voice in Chrome |
+| Voice-call bonus | Building the browser call page and its tests | Chose a free, browser-simulated call over paid telephony. Tested it by voice in Chrome: found the bot hearing its own voice through the speakers and half-sentences being sent, and had both fixed |
 
 The product itself uses no paid AI: replies come from templates, and the optional LLM fallback is off in production.
 
@@ -164,6 +165,6 @@ app/        agent.py (state machine) · nlu.py · address.py · dates.py · temp
             tms.py (client) · writeback.py (outbox) · ingest.py (poller/webhook/jobs) · main.py (API) · static/ (UI)
 config/     brands.yaml
 docs/       discovery.md · decisions.md · eval_results.md   (ARCHITECTURE.md is at the root)
-scripts/    eval_harness.py · live_smoke.py · live_load.py · restart_check.py · browser_check.py · latency_probe.py · debug_convs.py
+scripts/    eval_harness.py · live_smoke.py · live_load.py · restart_check.py · browser_check.py · voice_check.py · latency_probe.py · debug_convs.py
 tests/      193 tests: TMS client, idempotency under chaos, adversarial and red-team conversations, multilingual phrasings, fuzz inputs, concurrency, dependency failures, metrics, PII and safety, API
 ```
