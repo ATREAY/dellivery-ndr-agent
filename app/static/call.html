@@ -59,19 +59,32 @@ function state(text, isLive){ $('state').innerHTML = (isLive ? '<span class="pul
 // chat wording that makes no sense when spoken
 function forVoice(t){
   return t.replace(/\s*\((?:[^)]*STOP[^)]*)\)/g, '').replace(/Reply (YES|STOP)/gi, 'Say $1').replace(/\bReply\b/g, 'Say')
+          .replace(/\bPlease send\b/g, 'Please tell me').replace(/\bsend (your|us)\b/gi, 'tell me $1').replace(/\bbhejiye\b/g, 'bataiye')
+          .replace(/भेजें/g, 'बताइए').replace(/भेजिए/g, 'बताइए')
           .replace(/"हाँ" लिखें/g, '"हाँ" कहें').replace(/Haan likhein/g, 'Haan boliye').replace(/அனுப்புங்கள்/g, 'சொல்லுங்கள்');
 }
-function pickVoice(code){
-  const vs = speechSynthesis.getVoices();
-  return vs.find(v => v.lang === code) || vs.find(v => v.lang && v.lang.startsWith(code.slice(0, 2)));
-}
-function speak(text){
+// the voice list loads asynchronously; on many Linux installs it stays empty (no voices)
+function voices(){
   return new Promise(res => {
-    if (!('speechSynthesis' in window)) return res();
+    if (!('speechSynthesis' in window)) return res([]);
+    const now = speechSynthesis.getVoices(); if (now.length) return res(now);
+    const t = setTimeout(() => res(speechSynthesis.getVoices()), 1500);
+    speechSynthesis.onvoiceschanged = () => { clearTimeout(t); res(speechSynthesis.getVoices()); };
+  });
+}
+function pickVoice(vs, code){
+  return vs.find(v => v.lang === code) || vs.find(v => v.lang && v.lang.replace('_','-').startsWith(code.slice(0, 2)));
+}
+async function speak(text){
+  const code = SPEAK[lang] || 'en-IN';
+  const v = pickVoice(await voices(), code);
+  if (!v) {  // no voice for this language: show the words and move straight on to listening
+    $('note').textContent = `This browser has no ${code} voice installed, so the call shows the words instead of speaking them. Listening still works in Google Chrome.`;
+    return;
+  }
+  return new Promise(res => {
     const u = new SpeechSynthesisUtterance(forVoice(text));
-    u.lang = SPEAK[lang] || 'en-IN';
-    const v = pickVoice(u.lang); if (v) u.voice = v;
-    else $('note').textContent = `No ${u.lang} voice installed in this browser: the call shows the words instead.`;
+    u.lang = code; u.voice = v;
     // some browsers never fire onend (no voice installed): don't let the call hang
     let done = false; const fin = () => { if (!done) { done = true; res(); } };
     u.rate = 0.98; u.onend = fin; u.onerror = fin;
@@ -89,7 +102,15 @@ function listen(){
   rec = new SR(); rec.lang = LISTEN[lang] || 'en-IN'; rec.interimResults = false; rec.maxAlternatives = 1;
   rec.onstart = () => { listening = true; $('mic').classList.add('on'); state('Listening… speak now', true); };
   rec.onend = () => { listening = false; $('mic').classList.remove('on'); if (live && $('state').textContent.startsWith('Listening')) state('Tap 🎤 to speak, or type below.', true); };
-  rec.onerror = () => {};
+  rec.onerror = e => {
+    const why = {'not-allowed': 'Microphone blocked: allow it from the icon in the address bar, then tap 🎤.',
+                 'service-not-allowed': 'Microphone blocked: allow it from the icon in the address bar, then tap 🎤.',
+                 'audio-capture': 'No microphone found. Type your answer below.',
+                 'network': "This browser can't reach a speech recognition service (it works in Google Chrome). Type your answer below.",
+                 'no-speech': "Didn't catch that. Tap 🎤 and speak, or type below."}[e.error];
+    if (why) { setTimeout(() => state(why, true), 50); }
+    console.warn('speech recognition:', e.error);
+  };
   rec.onresult = e => { const said = e.results[0][0].transcript.trim(); if (said) customerSays(said); };
   try { rec.start(); } catch (e) {}
 }
