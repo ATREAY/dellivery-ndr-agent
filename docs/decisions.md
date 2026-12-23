@@ -142,3 +142,39 @@ See the end of `discovery.md`:
 - re-attempt **delivered** rate
 - wrong-write audit, opt-out, takeover and abuse rates
 - TMS retries and 5xx, and cost per rescue
+
+## 12. Production channel: WhatsApp (designed, not built)
+- **Why web chat for the pilot.** The brief leaves the channel to us. WhatsApp's free test number can only message 5 phone numbers verified by hand, so judges could not use it on the live link, and a real sender needs Meta business verification and approved templates. The web chat runs the same agent and is testable by anyone.
+- **What changes for WhatsApp: one adapter, nothing else.** Every channel already calls `handle_message(conversation, text)`, so the rules, the confirm-before-write step and the outbox stay as they are.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant I as ingest.py
+    participant WA as WhatsApp Cloud API
+    actor C as Customer
+    participant H as /webhooks/whatsapp (new)
+    participant A as agent.handle_message
+
+    I->>WA: template "ndr_rescue" (name, brand, reason) + quick-reply buttons
+    WA->>C: message on WhatsApp
+    C->>WA: "kal shaam ko"
+    WA->>H: webhook (message id, wa_id, text)
+    H->>H: verify X-Hub-Signature-256 · dedupe on message id · 200 OK at once
+    H->>A: handle_message(conversation for wa_id, text)
+    A-->>H: replies (read-back, "Done!")
+    H->>WA: POST /{phone_number_id}/messages (free-form, inside the 24 h window)
+    WA->>C: reply
+```
+
+- **Things the adapter must handle:**
+  - **First message is a template.** Outside the 24 h customer-service window WhatsApp only allows a pre-approved template (category *utility*), one per language. After the customer replies, free-form replies are allowed for 24 h, which covers the whole conversation.
+  - **The one reminder** must also be a template if the 24 h window has closed.
+  - **Webhook retries.** Meta re-delivers when we are slow, so reply 200 immediately, process in the background and dedupe on the WhatsApp message id (the same idea as `ndr_id` for the TMS feed).
+  - **Security.** Verify `X-Hub-Signature-256` with the app secret; the access token lives in a secret, never in the repo.
+  - **Identity.** Map `wa_id` (the phone) to the open conversation for that shipment. Store only the hashed phone, like `opt_outs`.
+  - **Opt-out and consent.** STOP keeps working through the same pre-check. The brand must collect WhatsApp opt-in at checkout (DPDP consent); without it we fall back to SMS with a link to the web chat.
+  - **Receipts.** Delivered and read statuses become timeline events, which also gives a real "reply rate" metric.
+  - **Voice notes and images** are out of scope for v1: the bot asks the customer to type, or hands off to ops.
+- **Cost.** Meta charges per template message, and a utility template in India costs a fraction of a rupee (check the current rate card at launch). Replies inside the 24 h window are free. Even with one template and one reminder per NDR this stays far below Ritu's ₹10 per rescue.
+- **Effort.** About a day: the webhook route, a sender, template submission, and tests with recorded webhook payloads.
