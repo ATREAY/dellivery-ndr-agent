@@ -235,7 +235,7 @@ erDiagram
 ## What each table is for
 | Table | Purpose |
 |---|---|
-| `shipments` | NDR snapshot per `(tenant, ndr_id)`. Tenant = hash of the TMS key, so eval keys never mix |
+| `shipments` | NDR snapshot per `(tenant, ndr_id)`. Tenant = hash of the TMS key, so eval keys never mix. Address and payment mode are updated after the TMS confirms a change, so the console matches the TMS |
 | `conversations` | Status (`active`, `human`, `handed_to_ops`, `closed`, `opted_out`), stage, draft, pending action, outcome, LLM tokens and cost |
 | `messages` | Customer, agent and ops messages |
 | `events` | Timeline: ingest, messages, intents, date and pincode rejections, writes (pending, no response, verified, confirmed, rejected), takeover, reminders, hand-offs, voice calls (placed, answered, turns) |

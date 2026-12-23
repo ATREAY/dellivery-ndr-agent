@@ -283,3 +283,34 @@ def test_advance_only_touches_its_own_conversation(fake):
         cb = c.post("/api/eval/conversations", json={"awb": b["awb"], "tms_api_key": KEY}).json()["conversation_id"]
         assert len(c.post(f"/api/eval/conversations/{ca}/advance", json={"minutes": 31}).json()["messages"]) == 1
         assert c.get(f"/api/eval/conversations/{cb}").json()["reminders_sent"] == 0
+
+
+# ---------- our shipment snapshot follows confirmed writes (the console shows it) ----------
+def test_confirmed_address_updates_local_shipment(start, fake, db):
+    conv, _, awb, say = start("ADDRESS_ISSUE", "en")
+    say("House 14, 2nd Cross, Kamaraj Nagar, Chennai 600042, near Hanuman temple")
+    say("yes")
+    from app.db import Shipment
+    db.expire_all()
+    a = db.get(Shipment, conv.shipment_id).address
+    assert a["line1"] == "House 14, 2nd Cross, Kamaraj Nagar" and a["pincode"] == "600042"
+    assert a["landmark"] == "Hanuman temple"
+
+
+def test_confirmed_prepaid_updates_local_payment_mode(start, fake, db):
+    conv, _, awb, say = start("COD_NOT_READY", "en")
+    say("send me a upi link")
+    say("yes")
+    from app.db import Shipment
+    db.expire_all()
+    assert db.get(Shipment, conv.shipment_id).payment_mode == "PREPAID_PENDING"
+
+
+def test_unconfirmed_address_leaves_local_shipment_alone(start, fake, db):
+    conv, _, awb, say = start("ADDRESS_ISSUE", "en")
+    from app.db import Shipment
+    before = dict(db.get(Shipment, conv.shipment_id).address)
+    say("House 14, 2nd Cross, Kamaraj Nagar, Chennai 600042, near Hanuman temple")
+    say("no, wait")
+    db.expire_all()
+    assert db.get(Shipment, conv.shipment_id).address == before

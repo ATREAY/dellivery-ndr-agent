@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from .db import Writeback, as_utc, utcnow
+from .db import Shipment, Writeback, as_utc, utcnow
 from .timeline import log_event
 from .tms import TMSBusinessError, TMSClient, TMSError, TMSUnavailable
 
@@ -167,8 +167,21 @@ def _confirm(db, row: Writeback, resp: dict, how: str) -> WriteResult:
     log_event(db, row.tenant, row.awb, row.conversation_id, "tms", "writeback_confirmed",
               {"action": row.action, "how": how, "attempts": row.attempts,
                "tms_status": resp.get("status")})
+    _sync_shipment(db, row)
     db.commit()
     return WriteResult(status="confirmed", response=row.response, how=how, row_id=row.id)
+
+
+def _sync_shipment(db, row: Writeback) -> None:
+    """Keep our shipment snapshot in step with what the TMS now holds, so the console shows the
+    corrected address or the prepaid switch rather than the original NDR values."""
+    if row.action not in ("address", "payment_mode"):
+        return
+    for ship in db.execute(select(Shipment).where(Shipment.tenant == row.tenant, Shipment.awb == row.awb)).scalars():
+        if row.action == "address":
+            ship.address = {**(ship.address or {}), **{k: v for k, v in (row.payload or {}).items() if v}}
+        else:
+            ship.payment_mode = (row.response or {}).get("payment_mode") or str((row.payload or {}).get("mode") or "prepaid").upper()
 
 
 def _slim(resp: dict) -> dict:
