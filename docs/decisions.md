@@ -178,3 +178,29 @@ sequenceDiagram
   - **Voice notes and images** are out of scope for v1: the bot asks the customer to type, or hands off to ops.
 - **Cost.** Meta charges per template message, and a utility template in India costs a fraction of a rupee (check the current rate card at launch). Replies inside the 24 h window are free. Even with one template and one reminder per NDR this stays far below Ritu's ₹10 per rescue.
 - **Effort.** About a day: the webhook route, a sender, template submission, and tests with recorded webhook payloads.
+
+## 13. Key numbers at a glance
+| What | Number | Where it comes from |
+|---|---|---|
+| TMS rate limit we run at | 25 requests/min per key, burst 5 (TMS allows 30) | `tms.py` token bucket; poller needs 3 free tokens so live chats keep 2 |
+| Live reply budget | 20 s (`LIVE_BUDGET_S`), then the write finishes from the outbox | the sandbox's `Retry-After: 51` would otherwise freeze a chat |
+| Live latency under load | p50 6.6 s · p95 11.6 s · max 19.8 s (28 parallel conversations) | `scripts/live_load.py` on the Render deployment |
+| Full NDR feed | 2,000 NDRs, 41 requests, 92 s, 0 × 429 | real poller against the sandbox |
+| Pilot eval | 300/300, clean and with 30% 500s + 20% lost responses | `scripts/eval_harness.py [--chaos]` |
+| Unseen phrasings, first run | 82% (blind) and 74% (harder blind, Tamil 42%) | written by separate LLM sessions; the honest estimate |
+| Unsafe promises · double reschedules | 0 · 0 across every eval | output filter + one re-attempt key per NDR |
+| AI cost per rescue | ₹0 (rules only); under ₹0.01 per LLM fallback call if enabled | Ritu's ceiling is ₹10; an RTO costs the brand ₹150–200 |
+| Reminder and hand-off | one reminder after 30 min, hand to ops 60 min later | `REMINDER_AFTER_MIN`, `HANDOFF_AFTER_REMINDER_MIN` |
+| Auto-contact window | NDRs younger than 2 h; older ones go to the desk's backlog | `AUTO_CONTACT_MAX_AGE_H` |
+| Tests | 196 automated, plus live smoke (8/8), load, restart, browser (17/17) and voice checks | README "Testing" |
+
+## 14. Known limitations (and what I would do next)
+| Limitation | Why it is acceptable for the pilot | Next step |
+|---|---|---|
+| Rules-based understanding misses unseen phrasing (74–82% on first runs) | Misses mostly make the bot ask again; confirm-before-write stops wrong writes, and the ops queue catches the rest | Turn on the masked LLM fallback for unrecognised messages, and add each miss from the transcript audit as a test |
+| Web chat, not WhatsApp | Anyone can test it on the live link; WhatsApp's free test number reaches only 5 verified phones | WhatsApp adapter (section 12), about a day |
+| Voice call is simulated in the browser | Free and testable live; same agent behind it | Exotel or Twilio for the audio, same `handle_message` |
+| One process; locks are in memory | The pilot's volume fits one worker | Move the lock to Postgres (`SELECT … FOR UPDATE`) and run several workers |
+| STOP is per shipment by default | The TMS models opt-out per shipment, and the sandbox reuses phone numbers | Switch `OPT_OUT_SCOPE=phone` once Legal confirms (open question 3 in the discovery note) |
+| No automatic re-attempt after an address change or prepaid switch | It would book a date the customer never chose | Ask the customer for a slot in the same chat, once the client agrees (open question 1 in the discovery note) |
+| Sandbox NDRs never reply, so live "rescued %" looks low | Only seeded demos and eval conversations reply | Real traffic in shadow mode gives the true reply and rescue rates |
