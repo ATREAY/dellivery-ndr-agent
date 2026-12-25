@@ -1,7 +1,7 @@
 """Voice-call check with a scripted microphone: the bot hearing its own prompt (echo) must be dropped,
 and a sentence arriving in partial pieces must be sent once, after the pause.
 python scripts/voice_check.py http://127.0.0.1:8000 <chat_token>   (needs: pip install playwright)"""
-import sys, time
+import os, sys, time
 from playwright.sync_api import sync_playwright
 url, token = sys.argv[1], sys.argv[2]
 STUB = r"""
@@ -30,7 +30,7 @@ Object.defineProperty(speechSynthesis, 'speaking', {get: () => Date.now() < spea
 speechSynthesis.speak = u => { speakingUntil = Date.now() + 300; setTimeout(() => u.onend && u.onend(), 300); };
 """
 with sync_playwright() as p:
-    b = p.chromium.launch(); pg = b.new_page(); errs = []
+    b = p.chromium.launch(executable_path=os.getenv("CHROME_PATH") or None); pg = b.new_page(); errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
     pg.add_init_script(STUB)
     pg.goto(f"{url}/call/{token}")

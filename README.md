@@ -90,6 +90,8 @@ Both hooks are synchronous. The reply returns only after any TMS write-back has 
 
 ## Testing
 
+**Final verification, 25 Dec 2026, against the deployed app (commit `19938ca`):** live smoke 8/8 with a brand-new sandbox key, browser click-through 17/17, 196 tests passing, pilot evals 300/300 clean and with chaos, held-out 120/120, blind sets 149/150 and 148/150, and no secrets anywhere in the git history.
+
 | What | How | Result |
 |---|---|---|
 | Unit and integration tests | `python -m pytest -q` | 196 pass: TMS client, idempotency under chaos, agent flows, red-team, multilingual, fuzz, concurrency, failures, metrics, PII |
@@ -98,7 +100,7 @@ Both hooks are synchronous. The reply returns only after any TMS write-back has 
 | Judge-style live check | `python scripts/live_smoke.py --app URL` | 8/8 against the real sandbox, including the deployed app |
 | Parallel load on the live app | `python scripts/live_load.py --app URL` | 28 parallel conversations (20 keys plus 8 on one key): all written exactly once. Reply p50 6.6 s, p95 11.6 s, max 19.8 s |
 | Kill and restart, TMS outage | `python scripts/restart_check.py` | 7/7: resumes mid-chat; during the outage the customer gets a holding reply under 20 s and the write finishes once after restart; reminder still sent once |
-| Browser click-through | `python scripts/browser_check.py URL` (needs `playwright`) | 17/17 in headless Chrome: login, filters, Tamil chat, takeover, release, close, XSS payload shown as text, no duplicate bubbles, scroll kept on refresh, no JS errors |
+| Browser click-through | `python scripts/browser_check.py URL` (needs `playwright`; set `CHROME_PATH` to use a specific browser binary) | 17/17 in headless Chrome: login, filters, Tamil chat, takeover, release, close, XSS payload shown as text, no duplicate bubbles, scroll kept on refresh, no JS errors |
 | Voice call (echo and half-sentences) | `python scripts/voice_check.py URL TOKEN` (needs `playwright`) | Scripted microphone in headless Chrome: the bot's own prompt played back is dropped, a sentence arriving in pieces is sent once after the pause, then "yes" books the slot. Also tried by voice in Chrome |
 | PII in logs | canary phone, email, name and key sent through a real server | 0 occurrences in server logs; phone shown as `XXXXXX1234` in the console |
 | Fresh clone | clone, `pip install -r requirements-dev.txt`, run the steps above | Works on Python 3.12 and 3.13 |

@@ -15,7 +15,9 @@ def check(name, cond, detail=""):
     cond = bool(cond); results.append(cond); print(("PASS " if cond else "FAIL ") + name + ("" if cond else f"  ({detail})"))
 
 with sync_playwright() as p:
-    b = p.chromium.launch(channel="chrome", headless=True)
+    # CHROME_PATH: use a specific Chrome/Chromium binary instead of the installed Google Chrome
+    b = (p.chromium.launch(executable_path=os.environ["CHROME_PATH"]) if os.getenv("CHROME_PATH")
+         else p.chromium.launch(channel="chrome", headless=True))
     ctx = b.new_context(viewport={"width": 1366, "height": 860})
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -98,11 +100,20 @@ with sync_playwright() as p:
     check("released back to bot", ok, page.inner_text("#detail")[:200])
     check("Close is disabled on a conversation that already finished", page.is_disabled("#cls"))
     page.select_option("#flang", ""); page.select_option("#fstatus", "active"); time.sleep(6)
-    act = page.query_selector_all("tr.row")
-    if act:
-        act[0].click(); page.wait_for_selector("#cls:not([disabled])", timeout=30000)
-        page.click("#cls"); time.sleep(4)
-        check("Close closes an active conversation", "closed" in page.inner_text("#detail").lower(), page.inner_text("#detail")[:200])
+    # only ever close one of our own test conversations, never a real or demo one
+    for row in page.query_selector_all("tr.row"):
+        row.click(); time.sleep(3)
+        if not re.search(r"Browser Test|Smoke Test", page.inner_text("#detail")):
+            continue
+        page.wait_for_selector("#cls:not([disabled])", timeout=30000)
+        page.click("#cls")
+        try:  # the live site can take a few seconds to refresh the panel
+            page.wait_for_function("document.querySelector('#detail').innerText.toLowerCase().includes('closed')", timeout=20000)
+            ok = True
+        except Exception:
+            ok = False
+        check("Close closes an active conversation", ok, page.inner_text("#detail")[:200])
+        break
 
     # status filter + phone-size console
     page.select_option("#flang", ""); page.select_option("#fstatus", "closed"); time.sleep(3)
